@@ -1,0 +1,24 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+
+# Local files and logs
+*.local
+*.log
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Raw video and personal captures never belong in Git (see AGENTS.md)
+raw-video/
+captures/
+
+# Local Python virtual environments for fixture generation
+.venv*/

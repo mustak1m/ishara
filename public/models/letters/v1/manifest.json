@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "id": "ishara-letters-v1",
+  "version": "v1",
+  "model": "ishara-letters",
+  "status": "frozen",
+  "file": "model.json",
+  "sha256": "b7853344694881a14c3d8190f43614b59bb82af98fdfe032ac9704f26967e8b4",
+  "sizeBytes": 1099699,
+  "classes": [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y"
+  ],
+  "architecture": {
+    "type": "mlp",
+    "inputFeatures": 63,
+    "layers": [63, 256, 128, 24],
+    "activations": ["relu", "relu", "softmax"],
+    "parameterCount": 52376,
+    "weightShapes": [[63, 256], [256, 128], [128, 24]],
+    "biasShapes": [[256], [128], [24]],
+    "jsonFormat": "classes (24 letters in output order), weights (3 matrices, each input x output), biases (3 vectors). Forward pass: output = input @ weights[i] + biases[i]; ReLU after layers 0 and 1; softmax after layer 2."
+  },
+  "featureRecipe": {
+    "source": "MediaPipe HandLandmarker, 21 hand landmarks (x, y, z), one hand, VIDEO mode",
+    "pointCount": 21,
+    "featureCount": 63,
+    "steps": [
+      "multiply x and z by aspect = width / height (training used 4 / 3; the browser uses video.videoWidth / video.videoHeight)",
+      "subtract the wrist (point 0) from every point",
+      "divide every coordinate by the largest Euclidean distance from the wrist to any point; if that distance is 0 there is no feature vector",
+      "flatten in point order as x, y, z -> 63 numbers"
+    ],
+    "trainingAspect": 1.3333333333333333,
+    "browserAspect": "video.videoWidth / video.videoHeight",
+    "previewMirrored": "Only the preview is mirrored (CSS scaleX(-1)); landmarks are passed to the model unmirrored."
+  },
+  "training": {
+    "notebook": "ml/ishara_train_and_export.ipynb",
+    "dataset": "sid220/asl-now-fingerspelling on Hugging Face (MIT licence); hand-landmark JSON frames",
+    "signerSplit": "none documented; train and held-out samples come from the same people",
+    "split": "85/15 stratified by letter, random (train_test_split, random_state=0)",
+    "seed": 0,
+    "augmentation": {
+      "mirrorProbability": 0.5,
+      "rotationRad": { "x": 0.25, "y": 0.3, "z": 0.3 },
+      "xStretch": [0.85, 1.15],
+      "gaussianJitterSigma": 0.015,
+      "renormaliseAfterAugmentation": true,
+      "copiesFormula": "clip(300000 // len(X_train), 3, 20)",
+      "trainingSampleCount": null,
+      "note": "The number of training samples and augmentation copies is not recorded in the notebook outputs."
+    },
+    "estimator": "sklearn.neural_network.MLPClassifier",
+    "hiddenLayerSizes": [256, 128],
+    "activation": "relu",
+    "solver": "adam",
+    "alpha": 0.0001,
+    "batchSize": 256,
+    "learningRate": "constant",
+    "learningRateInit": 0.001,
+    "maxIter": 50,
+    "nIter": 50,
+    "earlyStopping": false,
+    "bestLoss": 0.02337496143003419,
+    "sklearnVersion": "1.6.1"
+  },
+  "scores": {
+    "unseenSigners": null,
+    "samePeopleHoldout": null,
+    "measured": false,
+    "note": "No accuracy score was recorded for this model; the notebook copy has no saved outputs. The earlier 96% figure came from a different, smaller first model on a random split and must not be reported for v1. No ASL-fluent reviewer has verified the output."
+  },
+  "artifacts": {
+    "joblib": {
+      "path": "ml/ishara_letters.joblib",
+      "sha256": "3ebde9990bbc47d1c8d9a8eccb49c58160f0ae51bc49931f8c387806ff7971f0",
+      "sizeBytes": 847600,
+      "sklearnVersion": "1.6.1",
+      "note": "Full float32 precision. model.json equals np.round(parameters, 5) stored as float32 (maximum absolute difference 5.01e-6 from this file). Offline reference and fixture source; never loaded by the website."
+    },
+    "notebook": {
+      "path": "ml/ishara_train_and_export.ipynb",
+      "sha256": "91f66328fca604685a42e725b646e889fa66be1cb6fd4cb1d5ff8a67f0dc1609",
+      "sizeBytes": 13811,
+      "note": "Original Colab notebook, unchanged. Exports only ishara.html with embedded weights; it has no saved outputs."
+    },
+    "legacyPrototype": {
+      "path": "legacy/ishara.html",
+      "sha256": "13f9b34ab32721b2286e87d6f54f76b422fa82654a150c9243fb0ec4315f05fd",
+      "sizeBytes": 1056128,
+      "note": "Original single-page demo, unchanged. Embeds the same weights as model.json."
+    },
+    "fixtures": {
+      "path": "tests/fixtures.json",
+      "sha256": "19b40f6ab5886d376e4e5e0ea2f4f48a1abd2be1a425bd66984a78f4a81a3500",
+      "sizeBytes": 156096,
+      "generator": "ml/make_fixtures.py",
+      "cases": 30,
+      "seed": 0,
+      "aspects": [1.3333333333333333, 1.7777777777777777, 0.75],
+      "tolerance": 0.001,
+      "generatedWith": {
+        "python": "3.13.18",
+        "scikitLearn": "1.6.1",
+        "numpy": "2.5.5",
+        "joblib": "1.6.0"
+      }
+    }
+  }
+}

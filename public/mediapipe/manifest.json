@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "package": "@mediapipe/tasks-vision",
+  "version": "0.10.14",
+  "license": "Apache-2.0",
+  "wasmBasePath": "mediapipe/wasm",
+  "modelAssetPath": "mediapipe/hand_landmarker.task",
+  "note": "Self-hosted copies of the pinned MediaPipe assets used by the app. The default hand tracker loads these relative to the Vite base URL; no third-party CDN is needed at runtime.",
+  "wasmFiles": {
+    "wasm/vision_wasm_internal.js": {
+      "source": "npm:@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_internal.js",
+      "sha256": "9440cf0cc0cea21800e31581ec32aeedcc5fbf9df4509796bbc7d3f99e52ab9c",
+      "sizeBytes": 209826
+    },
+    "wasm/vision_wasm_internal.wasm": {
+      "source": "npm:@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_internal.wasm",
+      "sha256": "f82a8e6c05e08a44cc9f9e7ec5f845935bcbb1b1500ebe8c2f4812fb4e2917dc",
+      "sizeBytes": 9423986
+    },
+    "wasm/vision_wasm_nosimd_internal.js": {
+      "source": "npm:@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_nosimd_internal.js",
+      "sha256": "abe9b6fbeaf86fcb53a5edce3926c82ccb0619e18fed4d9d9ce561ee7f55e054",
+      "sizeBytes": 209735
+    },
+    "wasm/vision_wasm_nosimd_internal.wasm": {
+      "source": "npm:@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_nosimd_internal.wasm",
+      "sha256": "38b61feab2fd7934e05cbe9f68baa308978a5e3b7f85c1913bb8ae89b8ef8b97",
+      "sizeBytes": 9294247
+    }
+  },
+  "modelFile": {
+    "path": "hand_landmarker.task",
+    "variant": "float16/1",
+    "source": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+    "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+    "sizeBytes": 7819105
+  }
+}
