@@ -11,11 +11,11 @@ import type {
   WordWorkerResponse,
 } from '../../recognition/wordModel';
 
-/** v2 is the default; open the site with ?words=v3 to try the contest model. */
+/** v3 is the default; open the site with ?words=v2 to compare with v2. */
 export const WORD_MODEL_VERSION: 'v2' | 'v3' =
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('words') === 'v3'
-    ? 'v3'
-    : 'v2';
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('words') === 'v2'
+    ? 'v2'
+    : 'v3';
 export const WORD_CONFIG_PATH = `models/words/${WORD_MODEL_VERSION}/words_config.json`;
 export const WORD_MODEL_PATH = `models/words/${WORD_MODEL_VERSION}/words_model.onnx`;
 export const WORD_ORT_MJS_PATH = 'ort/ort-wasm-simd-threaded.mjs';

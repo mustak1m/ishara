@@ -13,9 +13,8 @@ const BUILD_PRECACHE = __ISHARA_PRECACHE__;
 const STATIC_PRECACHE = [
   'models/letters/v1/model.json',
   'models/letters/v1/manifest.json',
-  'models/words/v2/words_config.json',
-  'models/words/v2/words_model.onnx',
-  'models/words/v2/model.json',
+  'models/words/v3/words_config.json',
+  'models/words/v3/words_model.onnx',
   'ort/manifest.json',
   'ort/ort-wasm-simd-threaded.mjs',
   'ort/ort-wasm-simd-threaded.wasm',

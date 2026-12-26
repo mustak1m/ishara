@@ -9,7 +9,8 @@ The web app runs two frozen models in the browser on the device:
 
 - **24 static letters** (A-Y without J or Z; J and Z are matched from fingertip motion by rules) from one hand, using the original
   scikit-learn MLP ported to TypeScript.
-- **245 isolated word signs** from the supplied 245-class Kaggle ONNX artifact,
+- **250 isolated word signs** (v3, network by Hoyeol Sohn, MIT; see
+  `public/models/words/v3/NOTICE.md`),
   using MediaPipe holistic landmarks and ONNX Runtime Web in a Web Worker. The
   word list is read from `words_config.json` at runtime; signs are captured
   hands-free and appended to a sentence.
@@ -66,7 +67,7 @@ Letter model (unchanged):
 - `tests/fixtures.json` - 30 parity cases (10 each at 4:3, 16:9 and 3:4)
   generated from the joblib by `ml/make_fixtures.py`.
 
-Word model (v2, active; v1 kept frozen but no longer loaded):
+Word model (v2, available with ?words=v2; v1 kept frozen but no longer loaded):
 
 - `ml/words250/words_model.onnx`, `words_config.json`, `words_model.pt` and
   `ishara_words250_kaggle.ipynb` - unchanged supplied originals.
@@ -213,7 +214,7 @@ ishara/
   `public/models/*/v1/`.
 
 The letter v1 model is a 63 -> 256 -> 128 -> 24 MLP (52,376 parameters) over
-MediaPipe hand landmarks. The active word v2 model is the supplied 245-class
+MediaPipe hand landmarks. The older word v2 model is the supplied 245-class
 ONNX classifier (2,687,733 initializer parameters) over 32 frames of 198
 features; the frozen 20-word v1 CNN + Transformer artifacts remain under
 `public/models/words/v1/` and `ml/words/`. Neither model is retrained or

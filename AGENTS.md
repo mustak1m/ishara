@@ -106,6 +106,13 @@ user's request; they do not constitute a baseline.
   removed from the site. Do not reintroduce `localStorage` samples or
   personal data.
 
+## Word model v3 (default)
+
+`public/models/words/v3/` is the default word model (250 signs); v2 loads with
+`?words=v2` and is not cached for offline use. Input preprocessing is
+`src/recognition/signFeatures.ts`. Keep its `LICENSE` and `NOTICE.md`. The v2
+rules above still apply to v2.
+
 ## Reporting and evidence
 
 - **Never report an accuracy figure that was not measured.** Do not repeat the

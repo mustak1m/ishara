@@ -77,15 +77,15 @@ function frameFromJson(
 
 describe('word model asset URLs', () => {
   it('builds runtime config, ONNX and ORT wasm URLs from the Vite base URL', () => {
-    expect(WORD_CONFIG_PATH).toBe('models/words/v2/words_config.json');
-    expect(WORD_MODEL_PATH).toBe('models/words/v2/words_model.onnx');
+    expect(WORD_CONFIG_PATH).toBe('models/words/v3/words_config.json');
+    expect(WORD_MODEL_PATH).toBe('models/words/v3/words_model.onnx');
     expect(WORD_ORT_MJS_PATH).toBe('ort/ort-wasm-simd-threaded.mjs');
     expect(WORD_ORT_WASM_PATH).toBe('ort/ort-wasm-simd-threaded.wasm');
     expect(resolveAssetUrl(WORD_CONFIG_PATH, '/')).toBe(
-      '/models/words/v2/words_config.json',
+      '/models/words/v3/words_config.json',
     );
     expect(resolveAssetUrl(WORD_MODEL_PATH, '/Ishara/')).toBe(
-      '/Ishara/models/words/v2/words_model.onnx',
+      '/Ishara/models/words/v3/words_model.onnx',
     );
     expect(resolveAssetUrl(WORD_ORT_MJS_PATH, '/Ishara')).toBe(
       '/Ishara/ort/ort-wasm-simd-threaded.mjs',
