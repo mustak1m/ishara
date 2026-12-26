@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../../assetUrl';
 import {
   ModelValidationError,
   parseLetterModel,
   type LetterModel,
 } from '../../recognition/types';
+import {
+  recognizeJZFromPath,
+  setupJZTemplates,
+  type Path as JZPath,
+} from '../../recognition/jzMatcher';
 
 export const LETTER_MODEL_PATH = 'models/letters/v1/model.json';
+export const JZ_TEMPLATE_PATH = 'models/jz/templates.json';
 
 /** Validate model JSON and wrap shape errors in a clear, user-facing message. */
 export function parseLetterModelPayload(raw: unknown): LetterModel {
@@ -22,12 +28,25 @@ export function parseLetterModelPayload(raw: unknown): LetterModel {
 
 export type LetterModelStatus = 'loading' | 'ready' | 'error';
 
+export type JZCapturer = {
+  /** Append a new fingertip point (in normalized pixel coords). */
+  pushPoint: (point: [number, number]) => void;
+  /** Advance with a timestamp; returns 'J'/'Z' when capture completes and matches, else null. */
+  tick: (nowMs: number, hasHand: boolean) => 'J' | 'Z' | null;
+  /** Reset the capture path (e.g. on hand drop or mode switch). */
+  reset: () => void;
+  /** Current status for debug display. */
+  getStatus: () => 'idle' | 'capturing';
+};
+
 export type LetterModelLoadState = {
   status: LetterModelStatus;
   model: LetterModel | null;
   error: string | null;
   url: string;
   retry: () => void;
+  /** J/Z capture state machine */
+  jz: JZCapturer;
 };
 
 function detailOf(cause: unknown): string {
@@ -61,13 +80,79 @@ async function fetchLetterModel(url: string, signal: AbortSignal): Promise<Lette
   return parseLetterModelPayload(raw);
 }
 
-/**
- * Fetch and validate public/models/letters/v1/model.json once on mount.
- * Aborted requests are ignored, so Strict Mode's mount/cleanup/mount cycle
- * only commits the surviving request; `retry` starts a fresh attempt.
- */
+async function fetchJZTemplates(url: string, signal: AbortSignal): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal });
+  } catch (cause) {
+    if (signal.aborted) return;
+    return;
+  }
+  if (!response.ok) return;
+
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    return;
+  }
+  setupJZTemplates(raw);
+}
+
+/** Create a J/Z capture state machine that ends on stillness or hand drop. */
+function createJZCapturer(): JZCapturer {
+  const STILLNESS_MS = 350;
+  const MIN_POINTS = 8;
+
+  const pathRef: { current: JZPath } = { current: [] };
+  const lastMsRef: { current: number } = { current: 0 };
+  const statusRef: { current: 'idle' | 'capturing' } = { current: 'idle' };
+
+  return {
+    pushPoint(point: [number, number]) {
+      pathRef.current.push(point);
+      if (pathRef.current.length > 256) pathRef.current.shift();
+      statusRef.current = 'capturing';
+      lastMsRef.current = performance.now();
+    },
+
+    tick(nowMs: number, hasHand: boolean): 'J' | 'Z' | null {
+      if (!hasHand) {
+        const path = pathRef.current;
+        const letter = path.length >= MIN_POINTS ? recognizeJZFromPath(path) : null;
+        pathRef.current = [];
+        statusRef.current = 'idle';
+        return letter;
+      }
+
+      if (statusRef.current === 'capturing') {
+        if (nowMs - lastMsRef.current >= STILLNESS_MS) {
+          const path = pathRef.current;
+          const letter = path.length >= MIN_POINTS ? recognizeJZFromPath(path) : null;
+          pathRef.current = [];
+          statusRef.current = 'idle';
+          return letter;
+        }
+      }
+
+      return null;
+    },
+
+    reset() {
+      pathRef.current = [];
+      lastMsRef.current = 0;
+      statusRef.current = 'idle';
+    },
+
+    getStatus() {
+      return statusRef.current;
+    },
+  };
+}
+
 export function useLetterModel(): LetterModelLoadState {
   const url = resolveAssetUrl(LETTER_MODEL_PATH);
+  const jzUrl = resolveAssetUrl(JZ_TEMPLATE_PATH);
   const [status, setStatus] = useState<LetterModelStatus>('loading');
   const [model, setModel] = useState<LetterModel | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,9 +178,24 @@ export function useLetterModel(): LetterModelLoadState {
         setError(detailOf(cause));
       });
 
+    void fetchJZTemplates(jzUrl, controller.signal);
+
     return () => controller.abort();
-  }, [url, attempt]);
+  }, [url, jzUrl, attempt]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  return { status, model, error, url, retry };
+
+  const jzRef = useRef<JZCapturer | null>(null);
+  if (jzRef.current === null) {
+    jzRef.current = createJZCapturer();
+  }
+
+  return {
+    status,
+    model,
+    error,
+    url,
+    retry,
+    jz: jzRef.current,
+  };
 }

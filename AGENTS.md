@@ -229,4 +229,4 @@ ishara/
 | Speak aloud (text-to-speech output) | **Done**; default-off button auto-speaks accepted letters via Web Speech API, and Words mode has a Speak button for the sentence; not speech-to-sign |
 | Word signs v1 (20 words, supplied Kaggle model) | **Superseded**; frozen artifacts kept untouched under `public/models/words/v1/` and `ml/words/` |
 | Word signs v2 (245 words, supplied ONNX model) | **Done**; Holistic tracker + hands-free capture + ONNX Runtime Web worker + sentence/correction UI + debug metrics; parity fixtures pass |
-| J and Z, speech-to-sign, avatar | Blocked until baseline recorded |
+| J and Z, speech-to-sign, avatar | **Unlocked**; J/Z recognition added to Letters mode via handshape gating + DTW path matching; speech-to-sign and avatar still blocked until separate baseline recorded |
