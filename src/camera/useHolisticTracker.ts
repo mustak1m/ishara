@@ -154,10 +154,23 @@ export type UseHolisticTrackerOptions = {
   onFrame?: (frame: HolisticFrame) => void;
 };
 
+export type HolisticTrackerMetrics = {
+  /** Processed camera frames per second (updated about twice a second). */
+  cameraFps: number | null;
+  /** Average MediaPipe Holistic detection time per processed frame. */
+  landmarkMs: number | null;
+};
+
+const EMPTY_METRICS: HolisticTrackerMetrics = {
+  cameraFps: null,
+  landmarkMs: null,
+};
+
 export type UseHolisticTrackerResult = {
   status: HandTrackerStatus;
   error: HandTrackerError | null;
   handPresent: boolean;
+  metrics: HolisticTrackerMetrics;
   retry: () => void;
 };
 
@@ -177,9 +190,11 @@ export function useHolisticTracker({
   const [status, setStatus] = useState<HandTrackerStatus>('loading');
   const [error, setError] = useState<HandTrackerError | null>(null);
   const [handPresent, setHandPresent] = useState(false);
+  const [metrics, setMetrics] = useState<HolisticTrackerMetrics>(EMPTY_METRICS);
 
   const statusRef = useRef<HandTrackerStatus>('loading');
   const mountedRef = useRef(false);
+  const metricsRef = useRef<HolisticTrackerMetrics>(EMPTY_METRICS);
   const landmarkerRef = useRef<HolisticLandmarkerTask | null>(null);
   const loadAttemptRef = useRef(0);
   const handPresentRef = useRef(false);
@@ -268,6 +283,23 @@ export function useHolisticTracker({
     let cancelled = false;
     let animationId = 0;
     let lastVideoTime = -1;
+    let metricWindowStart = 0;
+    let metricFrames = 0;
+    let metricLandmarkTotal = 0;
+
+    metricsRef.current = EMPTY_METRICS;
+    setMetrics(EMPTY_METRICS);
+
+    const publishMetrics = (next: HolisticTrackerMetrics) => {
+      if (
+        next.cameraFps === metricsRef.current.cameraFps &&
+        next.landmarkMs === metricsRef.current.landmarkMs
+      ) {
+        return;
+      }
+      metricsRef.current = next;
+      setMetrics(next);
+    };
 
     const finishWithError = (cause: unknown) => {
       cancelled = true;
@@ -294,12 +326,30 @@ export function useHolisticTracker({
       const timestamp = Math.max(Math.round(now), lastTimestampRef.current + 1);
       lastTimestampRef.current = timestamp;
 
+      const detectStartedAt = performance.now();
       let result;
       try {
         result = landmarker.detectForVideo(video, timestamp);
       } catch (cause) {
         finishWithError(cause);
         return;
+      }
+      const detectMs = performance.now() - detectStartedAt;
+
+      metricFrames += 1;
+      metricLandmarkTotal += detectMs;
+      if (metricWindowStart === 0) metricWindowStart = now;
+      const metricElapsed = now - metricWindowStart;
+      if (metricElapsed >= 500) {
+        const fps = (metricFrames * 1000) / metricElapsed;
+        publishMetrics({
+          cameraFps: Math.round(fps * 10) / 10,
+          landmarkMs:
+            Math.round((metricLandmarkTotal / metricFrames) * 10) / 10,
+        });
+        metricWindowStart = now;
+        metricFrames = 0;
+        metricLandmarkTotal = 0;
       }
 
       const parts = holisticFrameParts(result);
@@ -337,5 +387,5 @@ export function useHolisticTracker({
     setHandPresent(false);
   }, [enabled]);
 
-  return { status, error, handPresent, retry };
+  return { status, error, handPresent, metrics, retry };
 }

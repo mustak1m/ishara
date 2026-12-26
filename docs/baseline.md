@@ -2,8 +2,9 @@
 
 The project rule is: **do not start J/Z, speech-to-sign or the avatar until
 T7 is complete and a baseline has been recorded on people outside the training
-data** (`AGENTS.md`, `docs/system-design.md`). The 20-word v1 model and the
-removal of test/teach were requested separately and do not replace a baseline.
+data** (`AGENTS.md`, `docs/system-design.md`). The 20-word v1 model, the
+245-word v2 model and the removal of test/teach were requested separately and
+do not replace a baseline.
 
 No baseline has been recorded yet. Nothing in this repository may claim an
 accuracy figure until real model-only reports exist.
@@ -83,4 +84,4 @@ When reporting the result, always state:
 
 If the baseline is below the design target (top-1 at least 75% on unseen
 signers), record the confusion table and decide whether thresholds or a new
-model version are needed. Do not edit the v1 model files.
+model version are needed. Do not edit existing model version files.

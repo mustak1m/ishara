@@ -18,18 +18,29 @@ import { predict } from '../../recognition/mlp';
 import { normalise } from '../../recognition/normalise';
 import type { LetterModel } from '../../recognition/types';
 import {
-  averageWordProbabilities,
-  pushWordProbabilities,
-  rankWordCandidates,
-  appendWord,
-} from '../../recognition/wordResults';
+  createWordCaptureState,
+  stepWordCapture,
+  type WordCaptureState,
+} from '../../recognition/wordCapture';
 import {
   extractWordFrame,
   frameHasHand,
   prepareWordWindow,
 } from '../../recognition/wordFeatures';
-import { predictWord, type WordModel } from '../../recognition/wordModel';
-import { WORD_CLASSES, wordLabel } from '../../recognition/wordTypes';
+import {
+  isLowConfidence,
+  rankWordCandidates,
+} from '../../recognition/wordResults';
+import {
+  appendSentenceWord,
+  clearSentence,
+  otherCandidates,
+  selectSentenceAlternative,
+  sentenceText,
+  undoLastWord,
+  type SentenceWord,
+} from '../../recognition/wordSentence';
+import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
 import { useWordModel } from './useWordModel';
@@ -43,27 +54,12 @@ type DecoderDisplay = {
   progressPercent: number;
 };
 
-type WordCandidateView = {
-  word: string;
-  confidencePercent: number;
-};
-
-type WordFrames = {
-  timeMs: number;
-  frame: Float32Array;
-};
-
 const EMPTY_DISPLAY: DecoderDisplay = {
   text: '',
   letter: null,
   confidencePercent: null,
   progressPercent: 0,
 };
-
-/** Rolling window and inference throttle for live word recognition. */
-const WORD_WINDOW_MS = 2000;
-const WORD_MIN_FRAMES = 8;
-const WORD_INFER_INTERVAL_MS = 250;
 
 function sameDisplay(a: DecoderDisplay, b: DecoderDisplay): boolean {
   return (
@@ -74,16 +70,14 @@ function sameDisplay(a: DecoderDisplay, b: DecoderDisplay): boolean {
   );
 }
 
-function sameCandidates(
-  a: readonly WordCandidateView[],
-  b: readonly WordCandidateView[],
-): boolean {
-  if (a.length !== b.length) return false;
-  return a.every(
-    (candidate, index) =>
-      candidate.word === b[index]?.word &&
-      candidate.confidencePercent === b[index]?.confidencePercent,
-  );
+function formatMetric(value: number | null, suffix = ''): string {
+  return value === null ? '–' : `${value.toFixed(1)}${suffix}`;
+}
+
+function detailOf(cause: unknown): string {
+  if (cause instanceof Error && cause.message.trim() !== '') return cause.message;
+  if (typeof cause === 'string' && cause.trim() !== '') return cause;
+  return 'unknown error';
 }
 
 export default function SignToText() {
@@ -96,25 +90,31 @@ export default function SignToText() {
 
   const [mode, setMode] = useState<Mode>('letters');
   const [display, setDisplay] = useState<DecoderDisplay>(EMPTY_DISPLAY);
-  const [wordCandidates, setWordCandidates] = useState<WordCandidateView[]>([]);
+  const [sentence, setSentence] = useState<SentenceWord[]>([]);
+  const [openWordIndex, setOpenWordIndex] = useState<number | null>(null);
+  const [modelTimeMs, setModelTimeMs] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const displayRef = useRef<DecoderDisplay>(EMPTY_DISPLAY);
-  const wordCandidatesRef = useRef<WordCandidateView[]>([]);
   const decoderRef = useRef<DecoderState>(createDecoderState());
   const letterModelRef = useRef<LetterModel | null>(null);
-  const wordModelRef = useRef<WordModel | null>(null);
-  const wordFramesRef = useRef<WordFrames[]>([]);
-  const wordHistoryRef = useRef<number[][]>([]);
-  const lastWordInferRef = useRef(0);
+  const wordConfigRef = useRef<WordConfig | null>(null);
+  const wordPredictRef = useRef(wordModel.predict);
+  const wordCaptureRef = useRef<WordCaptureState>(createWordCaptureState());
+  const sentenceRef = useRef<SentenceWord[]>([]);
+  const wordSessionRef = useRef(0);
 
   useEffect(() => {
     letterModelRef.current = letterModel.model;
   }, [letterModel.model]);
 
   useEffect(() => {
-    wordModelRef.current = wordModel.model;
-  }, [wordModel.model]);
+    wordConfigRef.current = wordModel.config;
+  }, [wordModel.config]);
+
+  useEffect(() => {
+    wordPredictRef.current = wordModel.predict;
+  }, [wordModel.predict]);
 
   const publishDisplay = useCallback((next: DecoderDisplay) => {
     if (sameDisplay(displayRef.current, next)) return;
@@ -122,20 +122,14 @@ export default function SignToText() {
     setDisplay(next);
   }, []);
 
-  const publishWordCandidates = useCallback(
-    (next: WordCandidateView[]) => {
-      if (sameCandidates(wordCandidatesRef.current, next)) return;
-      wordCandidatesRef.current = next;
-      setWordCandidates(next);
-    },
-    [],
-  );
+  const publishSentence = useCallback((next: SentenceWord[]) => {
+    if (next === sentenceRef.current) return;
+    sentenceRef.current = next;
+    setSentence(next);
+  }, []);
 
   const resetPerFrameState = useCallback(() => {
     decoderRef.current = resetDecoder(decoderRef.current);
-    wordFramesRef.current = [];
-    wordHistoryRef.current = [];
-    lastWordInferRef.current = 0;
     publishDisplay({
       text: decoderRef.current.text,
       letter: null,
@@ -144,11 +138,10 @@ export default function SignToText() {
     });
   }, [publishDisplay]);
 
-  const clearWordState = useCallback(() => {
-    wordFramesRef.current = [];
-    wordHistoryRef.current = [];
-    publishWordCandidates([]);
-  }, [publishWordCandidates]);
+  const resetWordCapture = useCallback(() => {
+    wordSessionRef.current += 1;
+    wordCaptureRef.current = createWordCaptureState();
+  }, []);
 
   const handleLetterFrame = useCallback(
     (frame: HandFrame) => {
@@ -183,58 +176,57 @@ export default function SignToText() {
 
   const handleWordFrame = useCallback(
     (frame: HolisticFrame) => {
-      const model = wordModelRef.current;
-      if (model === null) return;
+      const config = wordConfigRef.current;
+      if (config === null) return;
 
       const raw = extractWordFrame({
         pose: frame.pose,
         leftHand: frame.leftHand,
         rightHand: frame.rightHand,
       });
-      if (!frameHasHand(raw)) {
-        wordFramesRef.current = [];
-        wordHistoryRef.current = [];
-        return;
-      }
+      const result = stepWordCapture(wordCaptureRef.current, {
+        nowMs: frame.nowMs,
+        frame: raw,
+        hasHand: frameHasHand(raw),
+      });
+      wordCaptureRef.current = result.state;
+      if (result.completed === null) return;
 
-      const now = frame.nowMs;
-      const frames = wordFramesRef.current;
-      frames.push({ timeMs: now, frame: raw });
-      const cutoff = now - WORD_WINDOW_MS;
-      while (frames.length > 0 && (frames[0]?.timeMs ?? now) < cutoff) {
-        frames.shift();
-      }
-      if (frames.length < WORD_MIN_FRAMES) return;
-      if (now - lastWordInferRef.current < WORD_INFER_INTERVAL_MS) return;
-
-      const features = prepareWordWindow(frames.map((entry) => entry.frame));
+      const aspect = frame.videoWidth / frame.videoHeight;
+      if (!Number.isFinite(aspect) || aspect <= 0) return;
+      const features = prepareWordWindow(result.completed, aspect);
       if (features === null) return;
 
-      let probabilities: number[];
-      try {
-        probabilities = predictWord(model, features);
-      } catch {
-        lastWordInferRef.current = performance.now();
-        return;
-      }
-      // Throttle from completion so a slow device (this is pure JS) still gets
-      // frames between inferences instead of blocking back-to-back.
-      lastWordInferRef.current = performance.now();
+      const session = wordSessionRef.current;
+      const words = config.words;
+      const predictWordFeatures = wordPredictRef.current;
 
-      const history = pushWordProbabilities(wordHistoryRef.current, probabilities);
-      wordHistoryRef.current = history;
-      const averaged = averageWordProbabilities(history);
-      if (averaged === null) return;
-
-      publishWordCandidates(
-        rankWordCandidates(averaged).map((candidate) => ({
-          word: candidate.word,
-          confidencePercent: Math.round(candidate.confidence * 100),
-        })),
-      );
+      void predictWordFeatures(features)
+        .then((prediction) => {
+          if (session !== wordSessionRef.current) return;
+          const candidates = rankWordCandidates(
+            prediction.probabilities,
+            words,
+            3,
+          );
+          const top = candidates[0];
+          if (top === undefined) return;
+          publishSentence(appendSentenceWord(sentenceRef.current, candidates));
+          const roundedMs = Math.round(prediction.inferenceMs * 10) / 10;
+          setModelTimeMs((previous) =>
+            previous === roundedMs ? previous : roundedMs,
+          );
+          setNotice(`Added ${wordLabel(top.word)}`);
+        })
+        .catch((cause: unknown) => {
+          if (session !== wordSessionRef.current) return;
+          setNotice(`Word prediction failed: ${detailOf(cause)}`);
+        });
     },
-    [publishWordCandidates],
+    [publishSentence],
   );
+
+  const wordReady = wordModel.status === 'ready' && wordModel.config !== null;
 
   const handTracker = useHandTracker({
     videoRef,
@@ -247,7 +239,7 @@ export default function SignToText() {
   const holisticTracker = useHolisticTracker({
     videoRef,
     canvasRef,
-    enabled: camera.isActive && mode === 'words' && wordModel.status === 'ready',
+    enabled: camera.isActive && mode === 'words' && wordReady,
     load: mode === 'words',
     onFrame: handleWordFrame,
   });
@@ -256,7 +248,7 @@ export default function SignToText() {
   const activeModelReady =
     mode === 'letters'
       ? letterModel.status === 'ready' && letterModel.model !== null
-      : wordModel.status === 'ready' && wordModel.model !== null;
+      : wordReady;
   const activeModelLoading =
     mode === 'letters'
       ? letterModel.status === 'loading'
@@ -268,14 +260,23 @@ export default function SignToText() {
   useEffect(() => {
     if (camera.isActive) return;
     resetPerFrameState();
-    clearWordState();
-  }, [camera.isActive, resetPerFrameState, clearWordState]);
+    resetWordCapture();
+    setModelTimeMs(null);
+    setOpenWordIndex(null);
+  }, [camera.isActive, resetPerFrameState, resetWordCapture]);
 
   useEffect(() => {
     if (activeTracker.status !== 'error') return;
     resetPerFrameState();
-    clearWordState();
-  }, [activeTracker.status, resetPerFrameState, clearWordState]);
+    resetWordCapture();
+    setModelTimeMs(null);
+    setOpenWordIndex(null);
+  }, [activeTracker.status, resetPerFrameState, resetWordCapture]);
+
+  useEffect(() => {
+    if (mode !== 'words' || wordModel.status === 'ready') return;
+    resetWordCapture();
+  }, [mode, wordModel.status, resetWordCapture]);
 
   const handleStart = () => {
     setNotice(null);
@@ -287,7 +288,9 @@ export default function SignToText() {
     speech.cancel();
     camera.stop();
     resetPerFrameState();
-    clearWordState();
+    resetWordCapture();
+    setModelTimeMs(null);
+    setOpenWordIndex(null);
   };
 
   const handleSelectMode = (next: Mode) => {
@@ -296,7 +299,9 @@ export default function SignToText() {
     setNotice(null);
     setMode(next);
     resetPerFrameState();
-    clearWordState();
+    resetWordCapture();
+    setModelTimeMs(null);
+    setOpenWordIndex(null);
   };
 
   const applyTextEdit = (edit: (state: DecoderState) => DecoderState) => {
@@ -307,21 +312,40 @@ export default function SignToText() {
     });
   };
 
-  const handleAddWord = (word: string) => {
-    const label = wordLabel(word);
-    decoderRef.current = {
-      ...decoderRef.current,
-      text: appendWord(decoderRef.current.text, label),
-    };
-    publishDisplay({
-      ...displayRef.current,
-      text: decoderRef.current.text,
-    });
-    setNotice(`Added ${label}`);
-    speech.speak(label);
-    wordFramesRef.current = [];
-    wordHistoryRef.current = [];
-    publishWordCandidates([]);
+  const handleUndoWord = () => {
+    const previous = sentenceRef.current;
+    const next = undoLastWord(previous);
+    if (next.length === previous.length) return;
+    publishSentence(next);
+    setOpenWordIndex((index) =>
+      index !== null && index >= next.length ? null : index,
+    );
+    setNotice('Removed last word');
+  };
+
+  const handleClearWordSentence = () => {
+    // Ignore any inference that was already in flight when Clear was pressed.
+    wordSessionRef.current += 1;
+    publishSentence(clearSentence());
+    setOpenWordIndex(null);
+    setNotice('Cleared sentence');
+  };
+
+  const handleSpeakSentence = () => {
+    const text = sentenceText(sentenceRef.current);
+    if (text === '') return;
+    speech.speakNow(text);
+  };
+
+  const handleToggleWord = (index: number) => {
+    setOpenWordIndex((current) => (current === index ? null : index));
+  };
+
+  const handleSelectWordAlternative = (index: number, word: string) => {
+    const next = selectSentenceAlternative(sentenceRef.current, index, word);
+    publishSentence(next);
+    setOpenWordIndex(null);
+    setNotice(`Changed to ${wordLabel(word)}`);
   };
 
   const canStart =
@@ -360,6 +384,12 @@ export default function SignToText() {
   } else {
     statusText = activeTracker.handPresent ? 'Sign a word.' : 'Show your hand.';
   }
+
+  const wordConfig = wordModel.config;
+  const openWord =
+    openWordIndex !== null && sentence[openWordIndex] !== undefined
+      ? { index: openWordIndex, token: sentence[openWordIndex] }
+      : null;
 
   return (
     <section className="shell__card" aria-labelledby="sign-to-text-heading">
@@ -460,61 +490,163 @@ export default function SignToText() {
           </div>
         </>
       ) : (
-        <div className="word-panel">
-          {wordCandidates.length > 0 ? (
-            <ul className="word-candidates" aria-label="Word candidates">
-              {wordCandidates.map((candidate) => (
-                <li key={candidate.word}>
-                  <button
-                    type="button"
-                    onClick={() => handleAddWord(candidate.word)}
-                  >
-                    {wordLabel(candidate.word)}{' '}
-                    <span className="word-confidence">
-                      {candidate.confidencePercent}%
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="word-hint">Sign a word to see candidates.</p>
-          )}
-          <details className="word-vocabulary">
-            <summary>{WORD_CLASSES.length} supported words</summary>
-            <p>{WORD_CLASSES.map((word) => wordLabel(word)).join(', ')}</p>
-          </details>
-        </div>
+        <>
+          <div className="word-panel">
+            <p className="word-hint">
+              Sign a word. It is added automatically when your hands drop or
+              stay still.
+            </p>
+            {wordConfig !== null && (
+              <details className="word-vocabulary">
+                <summary>{wordConfig.words.length} supported words</summary>
+                <p>{wordConfig.words.map((word) => wordLabel(word)).join(', ')}</p>
+              </details>
+            )}
+          </div>
+          <dl className="debug-panel" aria-label="Performance debug">
+            <div>
+              <dt>Camera FPS</dt>
+              <dd>{formatMetric(holisticTracker.metrics.cameraFps)}</dd>
+            </div>
+            <div>
+              <dt>Landmark time</dt>
+              <dd>{formatMetric(holisticTracker.metrics.landmarkMs, ' ms')}</dd>
+            </div>
+            <div>
+              <dt>Model time</dt>
+              <dd>{formatMetric(modelTimeMs, ' ms')}</dd>
+            </div>
+          </dl>
+        </>
       )}
 
-      <div className="decoder-text" aria-live="polite" aria-label="Recognised text">
-        {display.text}
-      </div>
+      {mode === 'letters' ? (
+        <div className="decoder-text" aria-live="polite" aria-label="Recognised text">
+          {display.text}
+        </div>
+      ) : (
+        <>
+          <div
+            className="word-sentence"
+            aria-live="polite"
+            aria-label="Recognised sentence"
+          >
+            {sentence.length === 0 ? (
+              <span className="word-sentence__placeholder">Words appear here.</span>
+            ) : (
+              sentence.map((token, index) => {
+                const uncertain = isLowConfidence(token.confidence);
+                const confidencePercent = Math.round(token.confidence * 100);
+                if (uncertain) {
+                  return (
+                    <button
+                      key={`${index}-${token.word}`}
+                      type="button"
+                      className="word-token word-token--uncertain"
+                      aria-expanded={openWordIndex === index}
+                      title={`${confidencePercent}% confidence. Tap for other guesses.`}
+                      onClick={() => handleToggleWord(index)}
+                    >
+                      {wordLabel(token.word)}
+                    </button>
+                  );
+                }
+                return (
+                  <span
+                    key={`${index}-${token.word}`}
+                    className="word-token"
+                    title={`${confidencePercent}% confidence`}
+                  >
+                    {wordLabel(token.word)}
+                  </span>
+                );
+              })
+            )}
+          </div>
+          {openWord !== null && (
+            <div
+              className="word-alternatives"
+              role="group"
+              aria-label={`Other guesses for ${wordLabel(openWord.token.word)}`}
+            >
+              <span>Other guesses:</span>
+              {otherCandidates(openWord.token).map((candidate) => (
+                <button
+                  key={candidate.word}
+                  type="button"
+                  onClick={() =>
+                    handleSelectWordAlternative(openWord.index, candidate.word)
+                  }
+                >
+                  {wordLabel(candidate.word)}{' '}
+                  <span className="word-confidence">
+                    {Math.round(candidate.confidence * 100)}%
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
 
-      <div className="text-controls">
-        <button type="button" onClick={() => applyTextEdit(deleteLastCharacter)}>
-          ⌫ Delete
-        </button>
-        <button type="button" onClick={() => applyTextEdit(appendSpace)}>
-          Space
-        </button>
-        <button type="button" onClick={() => applyTextEdit(clearText)}>
-          Clear
-        </button>
-        <button
-          type="button"
-          onClick={speech.toggle}
-          disabled={!speech.supported}
-          aria-pressed={speech.enabled}
-          title={
-            speech.supported
-              ? 'Read added text aloud using this browser’s voice'
-              : 'Speech output is not supported in this browser'
-          }
-        >
-          {speech.enabled ? 'Speak aloud: on' : 'Speak aloud: off'}
-        </button>
-      </div>
+      {mode === 'letters' ? (
+        <div className="text-controls">
+          <button
+            type="button"
+            onClick={() => applyTextEdit(deleteLastCharacter)}
+          >
+            ⌫ Delete
+          </button>
+          <button type="button" onClick={() => applyTextEdit(appendSpace)}>
+            Space
+          </button>
+          <button type="button" onClick={() => applyTextEdit(clearText)}>
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={speech.toggle}
+            disabled={!speech.supported}
+            aria-pressed={speech.enabled}
+            title={
+              speech.supported
+                ? 'Read added text aloud using this browser’s voice'
+                : 'Speech output is not supported in this browser'
+            }
+          >
+            {speech.enabled ? 'Speak aloud: on' : 'Speak aloud: off'}
+          </button>
+        </div>
+      ) : (
+        <div className="text-controls">
+          <button
+            type="button"
+            onClick={handleUndoWord}
+            disabled={sentence.length === 0}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={handleClearWordSentence}
+            disabled={sentence.length === 0}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={handleSpeakSentence}
+            disabled={!speech.supported || sentence.length === 0}
+            title={
+              speech.supported
+                ? 'Read the sentence aloud using this browser’s voice'
+                : 'Speech output is not supported in this browser'
+            }
+          >
+            Speak
+          </button>
+        </div>
+      )}
     </section>
   );
 }

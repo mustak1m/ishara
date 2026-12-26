@@ -2,7 +2,7 @@
 
 ## 1. Status, scope and priorities
 
-Ishara is an **American Sign Language (ASL) and English assistant**. The React website now recognises **24 static letters** and **20 isolated word signs** in the browser. J and Z, speech-to-sign and the avatar are still to be built; the old test mode and Teach my hand features were removed at the user's request.
+Ishara is an **American Sign Language (ASL) and English assistant**. The React website now recognises **24 static letters** and **245 isolated word signs** in the browser. J and Z, speech-to-sign and the avatar are still to be built; the old test mode and Teach my hand features were removed at the user's request.
 
 | Item | Status |
 | --- | --- |
@@ -12,7 +12,8 @@ Ishara is an **American Sign Language (ASL) and English assistant**. The React w
 | `ishara_letters.json` and `ishara_letters.joblib` exports | **Done** |
 | Recorded accuracy on people outside the training data | **Not done** |
 | React + TypeScript + Vite website | **Done** (T1-T7, offline, speak aloud) |
-| 20-word v1 model from supplied Kaggle artifacts | **Done**; Holistic tracker + TypeScript forward pass + manual candidates |
+| Word signs v1 (20 words, supplied Kaggle PyTorch artifact) | **Superseded**; frozen artifacts kept untouched, no longer loaded |
+| Word signs v2 (245 words, supplied Kaggle ONNX artifact) | **Done**; Holistic tracker + hands-free capture + ONNX Runtime Web worker + sentence/correction UI |
 | Test mode and Teach my hand | **Removed** at user request |
 | J and Z | Planned |
 | Speech-to-sign, then avatar | Planned |
@@ -48,14 +49,14 @@ Accuracy on new people is the real test. A related Bangla benchmark fell from 94
 
 ## 3. Requirements and architecture
 
-Ishara is a static web app. Camera processing and classification run on the device. The letter and word pipelines and manual word confirmation are built; speech-to-sign and the avatar remain planned.
+Ishara is a static web app. Camera processing and classification run on the device. The letter and word pipelines, hands-free word capture and sentence correction are built; speech-to-sign and the avatar remain planned.
 
 ```mermaid
 flowchart TB
   A["Phone or webcam camera"]
   subgraph S2T["Sign to text: built"]
     A --> B["MediaPipe HandLandmarker"] --> C["63 features"] --> D["MLP letter classifier"] --> E["Smoothing and hold to accept"]
-    A --> K["MediaPipe HolisticLandmarker"] --> L["32 x 198 features"] --> M["WordNet word classifier"] --> N["Top-3 candidates; click to add"]
+    A --> K["MediaPipe HolisticLandmarker"] --> L["32 x 198 features"] --> M["Word classifier (ONNX Runtime Web)"] --> N["Hands-free capture; top word auto-appended; top 3 for correction"]
   end
   subgraph S2S["Speech-to-sign: planned"]
     F["Microphone or keyboard"] --> G["Speech to text"] --> H["Edit, then match phrases"] --> I["Avatar player"]
@@ -88,9 +89,9 @@ These are targets, not measured results.
 ## 4. Recognition pipeline as built
 
 `camera → HandLandmarker → 63 features → MLP → smoothing → text`
-`camera → HolisticLandmarker → 32 x 198 features → WordNet → top-3 candidates → click to add`
+`camera → HolisticLandmarker → capture → 32 x 198 features → ONNX word model → top word appended; alternatives for correction`
 
-The first design proposed Holistic landmarks, a PyTorch model and ONNX for letters. The **letter** system uses **MediaPipe HandLandmarker, a scikit-learn multilayer perceptron (MLP) and plain JavaScript maths**. The **word** system uses **MediaPipe HolisticLandmarker, the supplied frozen PyTorch WordNet and a TypeScript forward pass** over a float32 binary exported from its state dict. ONNX is not used for either model.
+The first design proposed Holistic landmarks, a PyTorch model and ONNX for letters. The **letter** system uses **MediaPipe HandLandmarker, a scikit-learn multilayer perceptron (MLP) and plain JavaScript maths**. The **word** system uses **MediaPipe HolisticLandmarker and the supplied 245-class ONNX model** running in-browser with `onnxruntime-web@1.31.1` inside a Web Worker, with self-hosted wasm files. The 20-word v1 model (supplied PyTorch artifacts, TypeScript forward pass) remains frozen under `public/models/words/v1/` and `ml/words/` but is no longer loaded.
 
 ### Camera and landmarks
 
@@ -107,11 +108,11 @@ This must be identical in training and in the browser.
 3. Divide by the largest wrist-to-point distance.
 4. Flatten in point order as x, y, z: 63 numbers.
 
-Word preprocessing (must match `ml/words/ishara_words_kaggle.ipynb` / `wordnet.py`):
+Word preprocessing (must match `ml/words250/ishara_words250_kaggle.ipynb`; the browser uses the live video aspect ratio in step 3):
 
 1. Each frame is 49 points × (x, y): left hand 0–20, right hand 21–41, pose `[0, 11, 12, 13, 14, 15, 16]` as 42–48; missing points are NaN.
 2. Drop frames without a visible hand; require at least 3 kept frames.
-3. Scale x by 0.75, centre on the mean of shoulder points 43/44, divide by mean shoulder width (frames missing a shoulder are skipped for the width mean).
+3. Multiply x by the aspect ratio (`videoWidth / videoHeight` in the browser; training assumed 0.75), centre on the mean of shoulder points 43/44, divide by mean shoulder width (frames missing a shoulder are skipped for the width mean).
 4. Resample to 32 frames with `np.linspace(...).round()` (half-to-even).
 5. Emit 198 features per frame: 98 positions, 2 hand-present flags (left/right), 98 movement values (current minus previous resampled position when the point was visible in both, otherwise 0).
 
@@ -128,32 +129,33 @@ Word preprocessing (must match `ml/words/ishara_words_kaggle.ipynb` / `wordnet.p
 
 **Evaluation so far:** no score for this model has been recorded on people outside the training data. The 96% seen earlier came from a smaller, first model on a random split, so do not report it for this one.
 
-### Word model (v1, from supplied Kaggle artifacts)
+### Word model (v2, from supplied Kaggle ONNX artifacts)
 
 | Property | Value |
 | --- | --- |
-| Classes | 20: `hello thankyou please yes no where who why wait go finish now later tomorrow yesterday water drink sick find bye` |
-| Input | 32 frames × 198 features |
-| Architecture | linear stem → two residual 1D conv blocks (kernel 5, BatchNorm, GELU) → positional embedding → 2 Transformer encoder layers (192 dim, 4 heads, FF 384, pre-norm) → mean pool → LayerNorm → linear head |
-| Parameters | 1,013,204 float values (4,052,816-byte little-endian float32 `weights.bin`) |
-| Browser runtime | TypeScript forward pass with BatchNorm folded into conv weights; no new dependency |
-| Artifacts | `public/models/words/v1/model.json` + `weights.bin`; originals frozen in `ml/words/` |
+| Classes | 245, read at runtime from `public/models/words/v2/words_config.json` (never hardcoded) |
+| Input | `features`, float32 `[1, 32, 198]`; `seq=32`, training aspect 0.75, pose points `[0, 11, 12, 13, 14, 15, 16]` |
+| Output | `logits`, float32 `[1, 245]`; app applies numerically stable softmax |
+| Architecture | linear stem → 3 residual 1D conv blocks (kernel 5) → positional embedding → 3 Transformer encoder layers (256 dim, 4 heads, FF 512) → mean pool → LayerNorm → linear head |
+| Parameters | 2,687,733 initializers |
+| Browser runtime | `onnxruntime-web@1.31.1` wasm build in a Web Worker, `numThreads=1`, self-hosted runtime under `public/ort/`; no CDN |
+| Artifacts | `public/models/words/v2/words_model.onnx` + `words_config.json` + `model.json`; originals frozen in `ml/words250/` |
 
-The supplied `words_config.json` records the artifact's held-out split figures (4 unseen signers, 1,362 test recordings). They are not a fresh site measurement and correctness has not been verified by an ASL-fluent reviewer.
+The supplied `words_config.json` records the artifact's held-out split figures (4 signers, 16,596 test recordings; recorded top-1 about 67.5% and top-3 about 80.7%). They are not a fresh site measurement and correctness has not been verified by an ASL-fluent reviewer.
 
 ### From frames to text
 
 - Letters: average the probabilities of the last 8 frames; accept a letter at 0.7 confidence or more, held for 0.9 s; a repeat needs a change of hand shape; no hand for 1.2 s adds a space. Delete, Space and Clear are buttons.
-- Words: **Letters | Words** switch; rolling ~2 s window of raw holistic frames, preprocessed and run through the word model roughly every 250 ms (after the previous inference completes); average the last 4 probability vectors; show the top 3 candidates with confidence. Clicking a candidate appends the word; nothing is auto-inserted. `thankyou` displays as "thank you".
-- Speak aloud (Web Speech API, off by default) speaks accepted letters and clicked words.
+- Words: **Letters | Words** switch; capture starts when a hand appears and completes when the hand drops or stays still for `WORD_PAUSE_LENGTH_MS` (650 ms). The captured frames are preprocessed once with the runtime video aspect and run through the ONNX model once per sign. The top word is appended automatically to the sentence. Words below `WORD_CONFIDENCE_THRESHOLD` (0.6) are underlined; tapping one shows the other two top guesses, and selecting one corrects that word without blocking the next sign. Undo, Clear and Speak operate on the sentence; Speak reads the full sentence via Web Speech regardless of the letters auto-speak toggle. A debug panel shows camera FPS, landmark time and model inference time. Display aliases: `thankyou` → "thank you", `wake` → "wake / awake", `listen` → "listen / hear", `look` → "look / see", `mouth` → "mouth / lips", `pen` → "pen / pencil".
+- Speak aloud (Web Speech API, off by default) auto-speaks accepted letters; Words mode has its own Speak button.
 - Test mode and Teach my hand were removed, along with personal-sample blending and `localStorage` storage.
 
 ### Known limitations
 
 - Letters always choose one of 24 classes when a hand is visible; only confidence/hold thresholds filter it.
-- Words always choose one of 20 classes and may drift while a sign is in progress; manual candidate confirmation is required. Non-sign motion is not rejected by a dedicated class.
+- Words always choose one of the runtime classes; there is no dedicated "not a sign" class, so non-sign motion can still be predicted. Hands-free capture and low-confidence correction reduce but do not eliminate mistakes.
 - No J or Z, no continuous translation, one hand only for letters.
-- The 8-frame letter window lasts longer on slow phones; word inference is pure JS and may be slow on low-end phones.
+- The 8-frame letter window lasts longer on slow phones; word inference uses wasm in a worker and may still be slow on low-end phones.
 - M, N, S, T, A and E are likely letter confusions (not yet measured).
 
 ## 5. Model artifacts
@@ -164,14 +166,17 @@ The supplied `words_config.json` records the artifact's held-out split figures (
 | `ishara_letters.joblib` | scikit-learn model; its classes are numbers 0–23 that index the letter list | Offline reference for tests only |
 | `ishara_train_and_export.ipynb` | Data loading, training, page export | Source of truth for preprocessing and training |
 | `ishara.html` | Demo with the weights embedded | Behaviour reference during the port |
-| `ml/words/words_model.pt` + `words_config.json` | Frozen supplied PyTorch state dict and class/config metadata | Source of truth for the word model |
-| `ml/words/ishara_words_kaggle.ipynb` | Supplied word training notebook and evaluation | Reference for word preprocessing and architecture |
-| `public/models/words/v1/{model.json, weights.bin}` | Exported float32 tensors, shapes/offsets, hashes and supplied scores | **Loaded by the website in Words mode** |
-| `tests/word-fixtures.json` | 4 seeded word parity cases (frames, features, probabilities) | Parity oracle for the word model |
+| `ml/words250/words_model.onnx` + `words_config.json` | Frozen supplied 245-class ONNX model and runtime config | Source of truth for the active word model |
+| `ml/words250/ishara_words250_kaggle.ipynb` | Supplied word training notebook and evaluation | Reference for word preprocessing and architecture |
+| `ml/words250/words_model.pt` | Supplied PyTorch checkpoint | Provenance only; not loaded by the site |
+| `public/models/words/v2/{words_model.onnx, words_config.json, model.json}` | Supplied ONNX bytes + runtime word list + our hash/provenance manifest | **Loaded by the website in Words mode** |
+| `public/ort/{ort-wasm-simd-threaded.mjs,.wasm,manifest.json}` | Self-hosted `onnxruntime-web@1.31.1` wasm runtime and hashes | **Loaded by the word worker** |
+| `ml/words/` + `public/models/words/v1/` | Frozen 20-word v1 artifacts from the earlier supplied PyTorch model | Kept untouched; not loaded by the current site |
+| `tests/word-fixtures.json` | 4 v2 parity cases at varied aspects (frames, 32 x 198 features, logits, 245-class probabilities) | Parity oracle for preprocessing and ONNX runtime |
 
 Check once that the JSON shapes are 63×256, 256×128 and 128×24, so the files come from the current notebook. Record the scikit-learn version used; joblib files are not safe across versions, and never load one from an untrusted source.
 
-**Do not retrain or replace either model** unless a recorded test shows a need, such as unseen-signer results below target or a repeated confusion that thresholds cannot fix. A new model gets a new version folder; v1 stays untouched. The word binary export only reformats frozen tensors. Word fixture generation needs PyTorch and does not retrain.
+**Do not retrain or replace either model** unless a recorded test shows a need, such as unseen-signer results below target or a repeated confusion that thresholds cannot fix. A new model gets a new version folder; existing versions stay untouched. The v2 ONNX file is the supplied artifact copied byte-for-byte (not converted here). Word fixture generation uses Python `onnxruntime` with the frozen ONNX model and does not retrain anything.
 
 ## 6. React + TypeScript + Vite integration
 
@@ -179,10 +184,11 @@ Port the maths to TypeScript and load the JSON as a static file.
 
 | Option | Verdict |
 | --- | --- |
-| TypeScript forward pass | **Choose.** The same maths already runs in the demo; no conversion or extra runtime |
-| ONNX Runtime Web | Not now. Needs conversion and a runtime for a very small model |
+| TypeScript forward pass (letters) | **Choose.** The same maths already runs in the demo; no conversion or extra runtime |
+| ONNX Runtime Web (v2 words) | **Choose for the supplied ONNX word model.** Runs the supplied file unchanged in a worker with self-hosted wasm |
+| TypeScript forward pass (v1 words) | **Superseded.** The frozen v1 tensors remain untouched but are no longer loaded |
 | TensorFlow.js | Rejected. Conversion with no benefit |
-| Python server using joblib | Rejected. Adds hosting and delay, and sends data off the device |
+| Python server using joblib/ONNX | Rejected. Adds hosting and delay, and sends data off the device |
 | Embed `ishara.html` in a frame | Rejected. Hard to test or extend |
 
 ### Project layout
@@ -192,13 +198,16 @@ ishara/
   AGENTS.md
   docs/system-design.md
   ml/                    letter notebook, joblib, make_fixtures.py
-  ml/words/              word notebook, config, weights, wordnet.py, export/fixture scripts
+  ml/words/              frozen v1 word notebook, config, weights, wordnet.py, export/fixture scripts
+  ml/words250/           supplied v2 notebook, config, PyTorch + ONNX model, fixture generator
   legacy/ishara.html
   public/models/letters/v1/{model.json, manifest.json}
   public/models/words/v1/{model.json, weights.bin}
+  public/models/words/v2/{words_model.onnx, words_config.json, model.json}
+  public/ort/            onnxruntime-web wasm runtime + manifest
   public/mediapipe/      wasm files, hand_landmarker.task, holistic_landmarker.task
   src/
-    recognition/         normalise.ts, mlp.ts, decoder.ts, types.ts, wordTypes.ts, wordFeatures.ts, wordModel.ts, wordResults.ts
+    recognition/         types, normalise, mlp, decoder; wordTypes, wordFeatures, wordModel, wordResults, wordCapture, wordSentence, wordSettings
     camera/              useCamera.ts, useHandTracker.ts, useHolisticTracker.ts, drawHand.ts
     features/sign-to-text/
     offline/
@@ -216,10 +225,11 @@ predict(model: LetterModel, features: Float32Array): number[];
 step(state: DecoderState, probs: number[] | null, nowMs: number):
   { state: DecoderState; accepted?: string; confidence: number };
 
-extractWordFrame(source): Float32Array;          // 49 x (x, y), NaN missing
-prepareWordWindow(frames): Float32Array | null;  // 32 x 198 features
-predictWord(model: WordModel, features): number[]; // 20 probabilities
-rankWordCandidates(probs, count = 3): WordCandidate[];
+extractWordFrame(source): Float32Array;                 // 49 x (x, y), NaN missing
+prepareWordWindow(frames, aspect): Float32Array | null; // 32 x 198 features
+softmaxLogits(logits, expectedCount?): number[];        // 245 probabilities in config order
+rankWordCandidates(probs, words, count = 3): WordCandidate[];
+stepWordCapture(state, frameInput, options): { state, completed, capturing };
 ```
 
 - Keep `recognition/` free of React and browser APIs so it can be unit tested.
@@ -253,7 +263,7 @@ json.dump({"classes": [L[i] for i in model.classes_], "cases": cases},
           open("fixtures.json", "w"))
 ```
 
-Tests pass when class order matches and every TypeScript probability is within 0.001. `ml/words/make_word_fixtures.py` similarly records raw frames, expected 32 x 198 features and PyTorch probabilities for 4 seeded word cases; TypeScript features must match within 1e-5 and probabilities within 0.001.
+Tests pass when class order matches and every TypeScript probability is within 0.001. `ml/words250/make_word_fixtures.py` similarly records raw frames, expected 32 x 198 features, raw logits and ONNX probabilities for 4 cases at varied video aspects; TypeScript features must match within 1e-5 and probabilities within 0.001.
 
 ## 7. Later stages (planned)
 
@@ -263,9 +273,10 @@ Both are movements, so add a small temporal recogniser over a short landmark seq
 
 ### Word signs
 
-- The first implementation is **built**: a **Letters | Words** switch, 20 words from the supplied Kaggle artifact, MediaPipe Holistic landmarks, a TypeScript CNN + Transformer forward pass, and top-3 manual confirmation. Test non-sign motion and an unseen-signer baseline before relying on any score; idle/non-sign rejection is not yet implemented.
-- Growing the vocabulary (30, then 60–100 words) needs a newly recorded/approved model in a new version folder; do not edit v1. A design reference is the 1D-CNN plus Transformer that [won Google’s 250-sign contest](https://cs231n.stanford.edu/2024/papers/live-non-isolated-sign-language-recognition-using-transformers.pdf).
-- Word confirmation should eventually feed reviewed English templates; keep manual confirmation for any new model.
+- The first implementation was a 20-word v1 model (supplied PyTorch artifact, TypeScript CNN + Transformer forward pass, manual top-3 candidates); it is frozen and no longer loaded.
+- The current v2 implementation is **built**: a **Letters | Words** switch, **245 words** read from the supplied `words_config.json` at runtime, the supplied ONNX model run in a Web Worker with `onnxruntime-web@1.31.1` (self-hosted wasm), hands-free capture (hand appears → still or dropped → predict once), automatic top-word append, and underlined low-confidence words that reveal their other two top guesses for correction. Test non-sign motion and an unseen-signer baseline; idle/non-sign rejection is still not a dedicated class.
+- Growing the vocabulary further or changing the model requires a newly approved model in a new version folder; do not edit existing version folders. A design reference is the 1D-CNN plus Transformer that [won Google’s 250-sign contest](https://cs231n.stanford.edu/2024/papers/live-non-isolated-sign-language-recognition-using-transformers.pdf).
+- Word correction should eventually feed reviewed English templates; keep confidence review and correction available for any new model.
 
 ### Speech-to-sign
 
@@ -285,9 +296,9 @@ Both are movements, so add a small temporal recogniser over a short landmark seq
 ### Deployment and dependencies
 
 - Host static files on GitHub Pages or Cloudflare Pages; camera access needs HTTPS. For a GitHub project page, set Vite `base` to the repository name.
-- Runtime: React, `@mediapipe/tasks-vision` pinned to 0.10.14. Development: TypeScript, Vite, Vitest. Commit the lockfile.
-- Host the MediaPipe wasm and both task files with the site. The service worker precaches the app shell, both models and MediaPipe files for offline production use.
-- Offline tools: Python, scikit-learn 1.6.1 (letter fixtures), PyTorch/NumPy (word export and fixtures), Colab. No database or paid API.
+- Runtime: React, `@mediapipe/tasks-vision` pinned to exactly 0.10.14, and `onnxruntime-web` pinned to exactly 1.31.1 for the supplied word ONNX model. Development: TypeScript, Vite, Vitest. Commit the lockfile.
+- Host the MediaPipe wasm/task files, the ONNX model and config, and the ORT wasm runtime with the site (`public/mediapipe/`, `public/models/`, `public/ort/`). The service worker precaches the app shell, both models, ORT wasm and MediaPipe files for offline production use.
+- Offline tools: Python, scikit-learn 1.6.1 (letter fixtures), Python `onnxruntime`/NumPy (v2 word fixtures), PyTorch (legacy v1 only), Colab. No database or paid API.
 - Keep raw video out of Git. Personal samples and test/teach storage were removed; do not collect them.
 
 ### Team
@@ -302,22 +313,22 @@ Recognition and data; website; testing and reviewer contact; speech and avatar. 
 | 3–4 | TypeScript port, parity tests, React screen | Parity passes; matches the demo |
 | 5 | Deploy, phone testing | Works on two phones at 15 fps or more |
 | 6–7 | J and Z, idle rejection | J and Z tested on unseen people |
-| 8–10 | Word signs v1 (20 words) built; expand to 30 then more | Top 3 at least 85% on unseen signers; manual confirmation retained |
+| 8–10 | Word signs v1 (20 words) superseded by v2 (245 words, supplied ONNX) | Top 3 at least 85% on unseen signers; confidence review/correction retained |
 | 11–12 | Speech and text to phrase matching | Scripted two-way task completed |
 | 13–14 | Avatar trial, then reviewed clips | Reviewer understands 5 signs |
 | 15–16 | User testing, freeze, report | Task success measured |
 
-The vocabulary may grow to 60–100 signs only after the word gate passes. The avatar is late and risky; a second teammate can try five signs earlier if it does not delay sign-to-text.
+The vocabulary may grow further only after the word gate passes. The avatar is late and risky; a second teammate can try five signs earlier if it does not delay sign-to-text.
 
 ### Testing
 
 | Level | What to check |
 | --- | --- |
-| Unit | `normalise`, `predict`, decoder timing, 8-frame averaging; word features, word forward pass, 4-frame word averaging and ranking |
-| Parity | TypeScript against joblib letter fixtures at three aspect ratios and PyTorch word fixtures |
+| Unit | `normalise`, `predict`, decoder timing, 8-frame averaging; word features, capture state, config/aliases, sentence tokens, ranking, softmax |
+| Parity | TypeScript against joblib letter fixtures at three aspect ratios and ONNX v2 word fixtures at varied aspects |
 | Recognition | At least 3 people outside the training data; per-letter/word confusion; report people, trials and split |
 | Robustness | Left and right hands, lighting, backgrounds, distance, idle hands/non-sign motion |
-| Browser | Chrome, Edge, Android Chrome, iPhone Safari; permission denied, no camera, camera busy, portrait |
+| Browser | Chrome, Edge, Android Chrome, iPhone Safari; permission denied, no camera, camera busy, portrait; worker/ONNX loading |
 | Speed | Frames per second, time to accept a letter, word inference latency, first-load size |
 | Later | Speech error rate; avatar signs named by the reviewer without captions |
 
@@ -328,10 +339,11 @@ The vocabulary may grow to 60–100 signs only after the word gate passes. The a
 | Model works for the team but not others | Test unseen people before adding features |
 | Dataset has no documented signer split | Treat its scores as optimistic; rely on your own test |
 | TypeScript differs from Python | Parity tests block the merge |
-| Idle hands produce letters/words | Tune thresholds; require manual word confirmation; add a “not a sign” class only if tests show the need |
-| Portrait phones differ from the 4:3 assumption | Test both orientations |
-| Slow phones | Measure first; then throttle inference, lower resolution or use a worker or GPU delegate |
+| Idle hands produce letters/words | Tune thresholds; low-confidence word review/correction; add a “not a sign” class only if tests show the need |
+| Portrait phones differ from training aspect | Test both orientations; browser scaling uses live `videoWidth / videoHeight` |
+| Slow phones | Measure with the Words debug panel (FPS, landmark time, model time); then throttle inference, lower resolution or use a worker/GPU delegate (worker already used) |
 | Supplied word scores are mistaken for site accuracy | Label them as the artifact's held-out split figures; record a fresh baseline before claims |
+| Worker/ORT assets fail offline or at a sub-path | Base-URL-resolved URLs, self-hosted wasm/manifest checks, service worker precache; test production offline |
 | Dataset terms or missing words | Check before choosing the vocabulary |
 | No fluent reviewer | State that correctness is unverified |
 
@@ -340,7 +352,7 @@ The vocabulary may grow to 60–100 signs only after the word gate passes. The a
 Put these rules in `AGENTS.md`:
 
 - Read `docs/system-design.md` first and do one task at a time.
-- Do not change model weights, class order or preprocessing. Do not retrain or convert either model.
+- Do not change model weights, class order or preprocessing. Do not retrain, replace or re-export either model; supplied ONNX stays byte-for-byte.
 - TypeScript strict mode. Add tests with each recognition change. Add no dependency without a stated reason.
 - Never report an accuracy figure that was not measured.
 
@@ -353,6 +365,7 @@ Put these rules in `AGENTS.md`:
 | T5 | Decoder and sign-to-text screen | Behaves like `ishara.html` |
 | T6 | Test mode and Teach mode | Removed at user request; panels, modules, storage and tests deleted |
 | T7 | Self-hosted MediaPipe files, deployment | Works over HTTPS on two phones (two-phone check deferred by owner) |
-| Words v1 | 20-word supplied model, Holistic tracker, TypeScript forward pass, top-3 manual candidates | Word parity fixtures pass; build and tests pass |
+| Words v1 | 20-word supplied model, Holistic tracker, TypeScript forward pass, top-3 manual candidates | Superseded; frozen and no longer loaded; verified before replacement |
+| Words v2 | 245-word supplied ONNX model, runtime config, Holistic tracker, hands-free capture, ORT Web Worker, sentence/correction UI, debug metrics | ONNX word parity fixtures pass; build and tests pass |
 
 Start J and Z only after T7 and a recorded baseline.

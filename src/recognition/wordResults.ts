@@ -1,7 +1,4 @@
-import { WORD_CLASSES } from './wordTypes';
-
-/** Number of recent word probability vectors averaged for display. */
-export const WORD_SMOOTHING_WINDOW = 4;
+import { WORD_CONFIDENCE_THRESHOLD } from './wordSettings';
 
 export type WordCandidate = {
   word: string;
@@ -10,11 +7,11 @@ export type WordCandidate = {
 
 function validateProbabilities(
   probabilities: readonly number[],
-  classes: number = WORD_CLASSES.length,
+  classCount: number,
 ): void {
-  if (probabilities.length !== classes) {
+  if (probabilities.length !== classCount) {
     throw new Error(
-      `word probabilities must have ${classes} values; received ${probabilities.length}`,
+      `word probabilities must have ${classCount} values; received ${probabilities.length}`,
     );
   }
   for (let i = 0; i < probabilities.length; i++) {
@@ -25,48 +22,18 @@ function validateProbabilities(
   }
 }
 
-/** Push one probability vector, keeping the last `window` frames (oldest first). */
-export function pushWordProbabilities(
-  history: readonly (readonly number[])[],
-  probabilities: readonly number[],
-  window: number = WORD_SMOOTHING_WINDOW,
-): number[][] {
-  if (!Number.isInteger(window) || window <= 0) {
-    throw new Error('word smoothing window must be a positive integer');
-  }
-  validateProbabilities(probabilities);
-  const next = history.map((frame) => Array.from(frame));
-  next.push(Array.from(probabilities));
-  while (next.length > window) next.shift();
-  return next;
-}
-
-/** Average the probability frames (oldest first), or null when empty. */
-export function averageWordProbabilities(
-  history: readonly (readonly number[])[],
-): number[] | null {
-  if (history.length === 0) return null;
-  const average = new Array<number>(WORD_CLASSES.length).fill(0);
-  for (const frame of history) {
-    validateProbabilities(frame);
-    for (let i = 0; i < average.length; i++) {
-      average[i] = (average[i] ?? 0) + (frame[i] ?? 0);
-    }
-  }
-  return average.map((value) => value / history.length);
-}
-
 /**
  * Return the highest-probability words in descending order. Ties keep the
- * frozen class order. Class labels are always taken from WORD_CLASSES.
+ * order of the runtime word list from words_config.json.
  */
 export function rankWordCandidates(
   probabilities: readonly number[],
+  words: readonly string[],
   count = 3,
 ): WordCandidate[] {
-  validateProbabilities(probabilities);
-  const limit = Math.max(0, Math.min(Math.trunc(count), WORD_CLASSES.length));
-  const indexed = WORD_CLASSES.map((word, index) => ({
+  validateProbabilities(probabilities, words.length);
+  const limit = Math.max(0, Math.min(Math.trunc(count), words.length));
+  const indexed = words.map((word, index) => ({
     word,
     confidence: probabilities[index] ?? 0,
     index,
@@ -81,9 +48,10 @@ export function rankWordCandidates(
   }));
 }
 
-/** Append a word to the recognised text with a single separating space. */
-export function appendWord(text: string, word: string): string {
-  if (word === '') return text;
-  if (text === '' || text.endsWith(' ')) return `${text}${word}`;
-  return `${text} ${word}`;
+/** True when a recognised word should be underlined for review. */
+export function isLowConfidence(
+  confidence: number,
+  threshold: number = WORD_CONFIDENCE_THRESHOLD,
+): boolean {
+  return confidence < threshold;
 }

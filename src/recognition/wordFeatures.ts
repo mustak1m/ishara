@@ -1,7 +1,7 @@
 import {
   POSE_POINTS,
-  WORD_ASPECT,
   WORD_FEATURE_COUNT,
+  WORD_FRAME_LENGTH,
   WORD_POINT_COUNT,
   WORD_SEQ,
 } from './wordTypes';
@@ -17,13 +17,12 @@ export type WordLandmarkSource = {
   rightHand: readonly WordPoint[] | null;
 };
 
-/**
- * Raw per-frame features for the word model: 49 points x (x, y), point-major:
+/** Raw per-frame features for the word model: 49 points x (x, y), point-major:
  * left hand 0-20, right hand 21-41, pose [0,11,12,13,14,15,16] 42-48.
  * Missing points are NaN so the window preprocessor can mask them exactly
  * like the Kaggle pipeline.
  */
-export const WORD_FRAME_LENGTH = WORD_POINT_COUNT * 2;
+export { WORD_FRAME_LENGTH };
 
 function finitePoint(point: WordPoint | undefined): point is WordPoint {
   return (
@@ -90,17 +89,21 @@ function roundHalfEven(value: number): number {
 
 /**
  * Turn a set of raw landmark frames into the 32 x 198 feature tensor used by
- * the word model. Matches `preprocess` + `features` in the Kaggle notebook:
- * drop frames without a hand (need at least 3), scale x by 0.75, centre on
- * the shoulders, divide by shoulder width, resample to 32 frames, then emit
- * positions, hand-present flags and per-frame movement.
+ * the word model. Matches `preprocess` + `features` in the supplied notebook:
+ * drop frames without a hand (need at least 3), scale x by the video aspect
+ * ratio, centre on the shoulders, divide by shoulder width, resample to 32
+ * frames, then emit positions, hand-present flags and per-frame movement.
  *
  * Returns null when the frames cannot be normalised (too few hands, missing
  * shoulders, or zero shoulder width).
  */
 export function prepareWordWindow(
   frames: readonly Float32Array[],
+  aspect: number,
 ): Float32Array | null {
+  if (!Number.isFinite(aspect) || aspect <= 0) {
+    throw new RangeError('word aspect ratio must be a positive finite number');
+  }
   if (frames.length === 0) return null;
 
   const kept: Float32Array[] = [];
@@ -114,7 +117,7 @@ export function prepareWordWindow(
     const copy = new Float32Array(frame);
     for (let i = 0; i < copy.length; i += 2) {
       const x = copy[i];
-      if (x !== undefined && !Number.isNaN(x)) copy[i] = x * WORD_ASPECT;
+      if (x !== undefined && !Number.isNaN(x)) copy[i] = x * aspect;
     }
     kept.push(copy);
   }

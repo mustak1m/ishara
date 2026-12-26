@@ -13,6 +13,8 @@ export type UseSpeechOutputResult = {
   toggle: () => void;
   /** Speak only while enabled; called from the per-frame callback. */
   speak: (text: string) => boolean;
+  /** Speak now regardless of the letters auto-speak toggle (Words mode). */
+  speakNow: (text: string) => boolean;
   cancel: () => void;
 };
 
@@ -40,6 +42,14 @@ export function useSpeechOutput(): UseSpeechOutputResult {
     [browser],
   );
 
+  const speakNow = useCallback(
+    (text: string): boolean => {
+      if (!browser) return false;
+      return speakText(text, browser.synth, browser.createUtterance);
+    },
+    [browser],
+  );
+
   const toggle = useCallback(() => {
     if (!browser) return;
     const next = !enabledRef.current;
@@ -59,5 +69,5 @@ export function useSpeechOutput(): UseSpeechOutputResult {
     };
   }, [browser]);
 
-  return { supported, enabled, toggle, speak, cancel };
+  return { supported, enabled, toggle, speak, speakNow, cancel };
 }

@@ -48,14 +48,56 @@ function offlineServiceWorker(): Plugin {
   };
 }
 
+/**
+ * onnxruntime-web's wasm build contains a fallback `new URL(..., import.meta.url)`
+ * for its wasm binary. We always point ORT at the self-hosted files in
+ * public/ort/ via env.wasm.wasmPaths, so Vite's emitted hashed copy in
+ * assets/ would only be an unused 15 MB duplicate of public/ort/*.wasm.
+ */
+function dropUnusedOrtWasmAsset(): Plugin {
+  return {
+    name: 'ishara-drop-unused-ort-wasm',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const fileName of Object.keys(bundle)) {
+        if (
+          /^assets\/ort-wasm-.*\.wasm$/.test(fileName)
+        ) {
+          delete bundle[fileName];
+        }
+      }
+    },
+  };
+}
+
 // The site is a static app that may be hosted at a sub-path (for example a
 // GitHub Pages project site). Set VITE_BASE to e.g. "/Ishara/" at build time;
 // code must read the base from import.meta.env.BASE_URL, never hard-code it.
 export default defineConfig({
-  plugins: [react(), offlineServiceWorker()],
+  server: {
+    fs: {
+      // Allow serving files from public/ort even when Vite thinks they are imports
+      allow: ['.', './public/ort'],
+    },
+  },
+  plugins: [react(), dropUnusedOrtWasmAsset(), offlineServiceWorker()],
+  optimizeDeps: {
+    exclude: ['onnxruntime-web'],
+  },
   base: process.env.VITE_BASE ?? '/',
+  worker: {
+    format: 'es',
+  },
   test: {
     include: ['tests/**/*.test.{ts,tsx}'],
     environment: 'node',
+  },
+  resolve: {
+    alias: {
+      '/ort$': new URL('./public/ort/ort-wasm-simd-threaded.mjs', import.meta.url).pathname,
+      '/ort/ort-wasm-simd-threaded.mjs$': new URL('./public/ort/ort-wasm-simd-threaded.mjs', import.meta.url).pathname,
+      '/ort/ort-wasm-simd-threaded.wasm$': new URL('./public/ort/ort-wasm-simd-threaded.wasm', import.meta.url).pathname,
+      '/ort/manifest.json$': new URL('./public/ort/manifest.json', import.meta.url).pathname,
+    },
   },
 });

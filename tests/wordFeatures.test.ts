@@ -18,6 +18,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 type FixtureCase = {
   name: string;
+  aspect: number;
   frames: Array<Array<[number | null, number | null]>>;
   features: number[];
 };
@@ -98,10 +99,10 @@ describe('frameHasHand', () => {
 });
 
 describe('prepareWordWindow', () => {
-  it('matches the Kaggle preprocessing and feature layout on all fixtures', () => {
+  it('matches the notebook preprocessing and feature layout at each fixture aspect', () => {
     for (const fixture of fixtures.cases) {
       const frames = frameFromJson(fixture.frames);
-      const features = prepareWordWindow(frames);
+      const features = prepareWordWindow(frames, fixture.aspect);
       expect(features, fixture.name).not.toBeNull();
       if (features === null) continue;
       expect(features).toHaveLength(WORD_SEQ * WORD_FEATURE_COUNT);
@@ -120,8 +121,8 @@ describe('prepareWordWindow', () => {
 
   it('rejects empty input, too few hand frames and invalid frame lengths', () => {
     const empty = new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN);
-    expect(prepareWordWindow([])).toBeNull();
-    expect(prepareWordWindow([empty, empty, empty])).toBeNull();
+    expect(prepareWordWindow([], 0.75)).toBeNull();
+    expect(prepareWordWindow([empty, empty, empty], 0.75)).toBeNull();
 
     const frame = new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN);
     frame[0] = 0.2;
@@ -130,9 +131,18 @@ describe('prepareWordWindow', () => {
     frame[43 * 2 + 1] = 0.2;
     frame[44 * 2] = 0.8;
     frame[44 * 2 + 1] = 0.2;
-    expect(prepareWordWindow([frame, frame])).toBeNull();
-    expect(() => prepareWordWindow([new Float32Array(10)])).toThrow(
+    expect(prepareWordWindow([frame, frame], 0.75)).toBeNull();
+    expect(() => prepareWordWindow([new Float32Array(10)], 0.75)).toThrow(
       /word frame must have 98 values/,
+    );
+  });
+
+  it('rejects non-positive or non-finite aspect ratios', () => {
+    expect(() => prepareWordWindow([], 0)).toThrow(/aspect ratio/);
+    expect(() => prepareWordWindow([], -1)).toThrow(/aspect ratio/);
+    expect(() => prepareWordWindow([], Number.NaN)).toThrow(/aspect ratio/);
+    expect(() => prepareWordWindow([], Number.POSITIVE_INFINITY)).toThrow(
+      /aspect ratio/,
     );
   });
 
@@ -150,9 +160,11 @@ describe('prepareWordWindow', () => {
     const noShoulders = new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN);
     noShoulders[0] = 0.2;
     noShoulders[1] = 0.3;
-    expect(prepareWordWindow([noShoulders, noShoulders, noShoulders])).toBeNull();
+    expect(
+      prepareWordWindow([noShoulders, noShoulders, noShoulders], 0.75),
+    ).toBeNull();
     const zeroWidth = makeFrame(0.5, 0.5);
-    expect(prepareWordWindow([zeroWidth, zeroWidth, zeroWidth])).toBeNull();
+    expect(prepareWordWindow([zeroWidth, zeroWidth, zeroWidth], 0.75)).toBeNull();
   });
 
   it('drops no-hand frames before normalising and resampling', () => {
@@ -168,7 +180,10 @@ describe('prepareWordWindow', () => {
     noHand[43 * 2 + 1] = 0.2;
     noHand[44 * 2] = 0.75;
     noHand[44 * 2 + 1] = 0.2;
-    const features = prepareWordWindow([frame, noHand, frame, noHand, frame]);
+    const features = prepareWordWindow(
+      [frame, noHand, frame, noHand, frame],
+      0.75,
+    );
     expect(features).not.toBeNull();
     if (features === null) return;
     // x is scaled by 0.75 before centring; shoulder width is 0.5 * 0.75 = 0.375.
@@ -177,5 +192,28 @@ describe('prepareWordWindow', () => {
     expect(features[1]).toBeCloseTo((0.4 - 0.2) / 0.375, 5);
     expect(features[98]).toBe(1);
     expect(features[99]).toBe(0);
+  });
+
+  it('uses the supplied video aspect ratio when scaling x', () => {
+    const frame = new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN);
+    frame[0] = 0.5;
+    frame[1] = 0.4;
+    frame[43 * 2] = 0.25;
+    frame[43 * 2 + 1] = 0.2;
+    frame[44 * 2] = 0.75;
+    frame[44 * 2 + 1] = 0.2;
+
+    const atTrainingAspect = prepareWordWindow([frame, frame, frame], 0.75);
+    const atWideAspect = prepareWordWindow([frame, frame, frame], 16 / 9);
+    expect(atTrainingAspect).not.toBeNull();
+    expect(atWideAspect).not.toBeNull();
+    if (atTrainingAspect === null || atWideAspect === null) return;
+
+    // Wider x scales the shoulder width, so the normalised y gets smaller.
+    expect(atWideAspect[1]).toBeLessThan(atTrainingAspect[1] ?? 0);
+    expect(atWideAspect[1]).toBeCloseTo(
+      (0.4 - 0.2) / (0.5 * (16 / 9)),
+      5,
+    );
   });
 });

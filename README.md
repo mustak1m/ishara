@@ -9,9 +9,10 @@ The web app runs two frozen models in the browser on the device:
 
 - **24 static letters** (A-Y without J or Z) from one hand, using the original
   scikit-learn MLP ported to TypeScript.
-- **20 isolated word signs** from the supplied Kaggle PyTorch artifact, using
-  MediaPipe holistic landmarks and a TypeScript forward pass. Candidates are
-  shown for manual confirmation; nothing is auto-inserted in Words mode.
+- **245 isolated word signs** from the supplied 245-class Kaggle ONNX artifact,
+  using MediaPipe holistic landmarks and ONNX Runtime Web in a Web Worker. The
+  word list is read from `words_config.json` at runtime; signs are captured
+  hands-free and appended to a sentence.
 
 No video or landmarks leave the device. J and Z, speech-to-sign and the avatar
 are not implemented.
@@ -24,21 +25,32 @@ are not implemented.
   the text.
 - **Words:** a **Letters | Words** switch. Words mode uses the self-hosted
   MediaPipe `HolisticLandmarker` (pose plus both hands), extracts 49 landmarks
-  per frame, preprocesses a rolling 2 s window into the notebook's 32 x 198
-  tensor, and shows the top three word candidates with confidence. Clicking a
-  candidate appends it to the text.
+  per frame, captures a sign hands-free (starts when a hand appears, ends when
+  the hand drops or stays still for `WORD_PAUSE_LENGTH_MS`, currently 650 ms),
+  preprocesses the captured frames into the notebook's 32 x 198 tensor and runs
+  the supplied ONNX model once per sign in a Web Worker. The top word is
+  appended automatically. Words below `WORD_CONFIDENCE_THRESHOLD` (currently
+  0.6) are underlined; tapping one reveals the other two top guesses and
+  choosing one corrects the sentence without blocking the next sign. Undo,
+  Clear and Speak buttons operate on the sentence, and a small debug panel
+  shows camera FPS, landmark time and model inference time. Display aliases:
+  `thankyou` → "thank you", `wake` → "wake / awake", `listen` → "listen / hear",
+  `look` → "look / see", `mouth` → "mouth / lips", `pen` → "pen / pencil".
 - **Speak aloud:** an optional Web Speech API button, off by default, that
-  speaks newly accepted letters and clicked words.
+  auto-speaks newly accepted letters. In Words mode the **Speak** button reads
+  the whole sentence aloud on demand.
 - **Offline:** a production service worker precaches the app shell, both
-  models and the self-hosted MediaPipe assets.
+  models, the self-hosted ONNX Runtime Web files and the self-hosted MediaPipe
+  assets.
 - **Removed:** the **Check accuracy (test mode)** panel, **Teach my hand**
   panel and all personal-sample storage or blending code. The site no longer
   collects or stores samples in `localStorage`.
 
 The `words_config.json` artifact records held-out scores from its Kaggle split
-(4 unseen signers, 1,362 test recordings). Those are supplied artifact figures,
-not a live accuracy measurement of this website, and correctness has not been
-verified by an ASL-fluent reviewer. See `AGENTS.md` for reporting rules.
+(4 signers, 16,596 test recordings; recorded top-1 about 67.5% and top-3 about
+80.7%). Those are supplied artifact figures, not a live accuracy measurement of
+this website, and correctness has not been verified by an ASL-fluent reviewer.
+See `AGENTS.md` for reporting rules.
 
 ## Model artifacts and parity fixtures
 
@@ -54,27 +66,33 @@ Letter model (unchanged):
 - `tests/fixtures.json` - 30 parity cases (10 each at 4:3, 16:9 and 3:4)
   generated from the joblib by `ml/make_fixtures.py`.
 
-Word model (v1, frozen):
+Word model (v2, active; v1 kept frozen but no longer loaded):
 
-- `ml/words/words_model.pt` and `ml/words/words_config.json` - unchanged
-  supplied originals. Classes in order: `hello, thankyou, please, yes, no,
-  where, who, why, wait, go, finish, now, later, tomorrow, yesterday, water,
-  drink, sick, find, bye`.
-- `ml/words/ishara_words_kaggle.ipynb` - unchanged supplied training notebook.
-- `ml/words/wordnet.py` - reference architecture and preprocessing mirroring
-  the notebook, used only for export and fixtures.
-- `public/models/words/v1/weights.bin` and `model.json` - exported float32
-  little-endian state dict plus manifest with tensor shapes, names, offsets,
-  hashes and supplied config scores. The PyTorch model is not changed; the
-  browser runs the same architecture in TypeScript.
-- `tests/word-fixtures.json` - 4 seeded PyTorch parity cases containing raw
-  frames, expected 32 x 198 features and expected 20-class probabilities.
+- `ml/words250/words_model.onnx`, `words_config.json`, `words_model.pt` and
+  `ishara_words250_kaggle.ipynb` - unchanged supplied originals.
+- `public/models/words/v2/words_model.onnx` and `words_config.json` - the
+  supplied ONNX model (input `features` float32 `[1, 32, 198]`, output `logits`
+  float32 `[1, 245]`) and runtime config (245 classes, in order starting `TV`
+  and ending `zipper`). The site reads the word list from
+  `words_config.json`; it is never hardcoded.
+- `public/models/words/v2/model.json` - our manifest with hashes, shapes,
+  source provenance and supplied scores marked as not site-measured.
+- `public/ort/ort-wasm-simd-threaded.mjs`, `.wasm` and `manifest.json` -
+  self-hosted ONNX Runtime Web `1.31.1` wasm runtime files for the worker.
+- `ml/words250/make_word_fixtures.py` - generates the v2 parity oracle from the
+  supplied ONNX model (does not retrain or alter it).
+- `tests/word-fixtures.json` - 4 parity cases at varied video aspects with raw
+  frames, expected 32 x 198 features, raw logits and 245-class softmax
+  probabilities.
+- `ml/words/` and `public/models/words/v1/` - frozen 20-word v1 originals
+  (`weights.bin` + `model.json`, PyTorch notebook, export scripts). Untouched
+  and not loaded by the current site; `tests/word-artifacts.test.ts` checks
+  their hashes.
 
-Regeneration scripts in `ml/words/` (`export_word_model.py`,
-`make_word_fixtures.py`) use PyTorch and do not train or alter either model.
-`npm run test` checks artifact hashes, shapes, manifests and parity: TypeScript
-matches PyTorch within 0.001 on every word fixture, and the letter model matches
-the joblib within 0.001 on every letter fixture.
+`npm run test` checks artifact hashes, shapes, manifests and parity: the
+TypeScript feature extractor matches the v2 fixtures within 1e-5, ONNX Runtime
+Web matches the ONNX probabilities within 0.001 for every word fixture, and the
+letter model matches the joblib within 0.001 on every letter fixture.
 
 ## Recognition core
 
@@ -84,25 +102,32 @@ plain Node tests.
 - `types.ts`, `normalise.ts`, `mlp.ts` - frozen letter model validation,
   63-feature preprocessing and MLP forward pass.
 - `decoder.ts` - letter smoothing, timing, hold-to-accept and text editing.
-- `wordTypes.ts`, `wordFeatures.ts`, `wordModel.ts`, `wordResults.ts` - frozen
-  word class order and validation, raw 49-point frame extraction, notebook
-  preprocessing/features, TypeScript Transformer-CNN forward pass, and top-3
-  ranking/smoothing helpers.
+- `wordTypes.ts`, `wordFeatures.ts`, `wordModel.ts`, `wordResults.ts`,
+  `wordCapture.ts`, `wordSentence.ts`, `wordSettings.ts` - runtime word config
+  validation and display aliases, raw 49-point frame extraction, notebook
+  preprocessing/features, worker protocol/softmax/validation helpers, top-3
+  ranking, hands-free capture state machine, sentence tokens/corrections and
+  tuning constants.
 
-Word feature recipe (must stay identical to the notebook):
+Word feature recipe (must match the supplied v2 notebook; aspect differs at
+inference):
 
 1. Each frame has 49 points x (x, y): left hand 0-20, right hand 21-41, pose
    indices `[0, 11, 12, 13, 14, 15, 16]` as points 42-48; missing points are
    NaN.
 2. Drop frames without a visible hand; need at least 3 frames.
-3. Scale x by 0.75, centre on the two shoulders, divide by mean shoulder width.
+3. Multiply x by `videoWidth / videoHeight` at runtime (training assumed
+   0.75), centre on the two shoulders, divide by mean shoulder width.
 4. Resample to 32 frames with `linspace(...).round()` (ties to even).
 5. Emit 198 features per frame: 98 positions, 2 hand-present flags and 98
    movement values.
 
-Word output is averaged over the last 4 inference vectors and the top 3
-classes are offered as buttons. `thankyou` is displayed as "thank you" while
-the model class stays `thankyou`.
+The worker loads `public/models/words/v2/words_model.onnx` via the
+self-hosted runtime in `public/ort/` (`numThreads = 1`), validates input/output
+names and logits length, and applies softmax. Capture runs when a hand appears
+and completes after a short stillness or when the hand drops; each completed
+sign is predicted once. The top guess is appended automatically, and low
+confidence words can be corrected from their other top-two guesses.
 
 ## Camera and tracking
 
@@ -112,20 +137,24 @@ the model class stays `thankyou`.
   in VIDEO mode, runs one `requestAnimationFrame` loop while enabled, and
   draws the skeleton overlay.
 - `src/camera/useHolisticTracker.ts` - lazily loads `HolisticLandmarker`
-  (words, pose plus both hands), draws both hand skeletons, and cleans up its
-  loop on stop/unmount.
+  (words, pose plus both hands), draws both hand skeletons, publishes camera
+  FPS and landmark processing time, and cleans up its loop on stop/unmount.
 - `src/camera/drawHand.ts` - pure canvas skeleton drawing for one or two hands.
 - `useLetterModel.ts` / `useWordModel.ts` - fetch and validate assets relative
   to `import.meta.env.BASE_URL`, ignore aborted Strict Mode requests, and
-  expose retry controls.
-- `SignToText.tsx` - wires the camera, trackers, models, word candidates, text
-  controls and speech output. Per-frame data stays in refs; React state is
-  updated only when displayed values change.
+  expose retry controls. The word loader reads `words_config.json` at runtime
+  and starts `wordModel.worker.ts`, which runs ONNX Runtime Web and returns
+  probabilities plus inference time.
+- `SignToText.tsx` - wires the camera, trackers, models, hands-free word
+  capture, sentence tokens/alternatives, text controls, debug metrics and
+  speech output. Per-frame data stays in refs; React state is updated only when
+  displayed values change.
 
-MediaPipe wasm and task files are self-hosted under `public/mediapipe/`:
-`hand_landmarker.task` for letters and `holistic_landmarker.task` for words,
-both from `@mediapipe/tasks-vision@0.10.14` with SHA-256 entries in
-`public/mediapipe/manifest.json`.
+MediaPipe wasm/task files and the ONNX Runtime Web wasm runtime are self-hosted
+under `public/mediapipe/` and `public/ort/`: `hand_landmarker.task` for letters
+and `holistic_landmarker.task` for words, both from
+`@mediapipe/tasks-vision@0.10.14`, plus the ORT `1.31.1` files, with SHA-256
+entries in their `manifest.json` files. No CDN is needed at runtime.
 
 ## Commands (Windows / PowerShell)
 
@@ -145,8 +174,9 @@ $env:VITE_BASE = '/Ishara/'; npm run build
 ```
 
 Letter fixtures are regenerated only with scikit-learn 1.6.1 (see
-`ml/README.md`): `python ml/make_fixtures.py`. Word fixtures require PyTorch:
-`python ml/words/make_word_fixtures.py`. Neither script retrains anything.
+`ml/README.md`): `python ml/make_fixtures.py`. Word fixtures use the supplied
+v2 ONNX model and Python `onnxruntime`:
+`python ml/words250/make_word_fixtures.py`. Neither script retrains anything.
 
 ## Layout
 
@@ -159,10 +189,13 @@ ishara/
   scripts/summarize-baseline.mjs baseline report summary
   .github/workflows/deploy.yml   GitHub Pages HTTPS deploy
   ml/                            frozen letter notebook/joblib, make_fixtures.py
-  ml/words/                      frozen word notebook/config/model + export scripts
+  ml/words/                      frozen v1 word notebook/config/model + export scripts
+  ml/words250/                   supplied v2 word notebook/config/PyTorch/ONNX + fixture script
   legacy/                        frozen ishara.html prototype
   public/models/letters/v1/      frozen letter model.json + manifest.json
-  public/models/words/v1/        exported word weights.bin + model.json
+  public/models/words/v1/        frozen v1 word weights.bin + model.json (not loaded)
+  public/models/words/v2/        active words_model.onnx + words_config.json + manifest
+  public/ort/                    self-hosted ONNX Runtime Web wasm runtime + manifest
   public/mediapipe/              self-hosted wasm + hand/holistic task files + manifest
   src/assetUrl.ts                base-URL-aware public asset resolver
   src/offline/                   service worker template + registration
@@ -180,8 +213,10 @@ ishara/
   `public/models/*/v1/`.
 
 The letter v1 model is a 63 -> 256 -> 128 -> 24 MLP (52,376 parameters) over
-MediaPipe hand landmarks. The word v1 model is a 1D-CNN + Transformer encoder
-(1,013,204 float parameters) over 32 frames of 198 features. Neither model is
-retrained or replaced in this repository; future changes use a new version
-folder. The model-only baseline on people outside the training data is still
-not recorded (`docs/baseline.md`).
+MediaPipe hand landmarks. The active word v2 model is the supplied 245-class
+ONNX classifier (2,687,733 initializer parameters) over 32 frames of 198
+features; the frozen 20-word v1 CNN + Transformer artifacts remain under
+`public/models/words/v1/` and `ml/words/`. Neither model is retrained or
+replaced in this repository; future changes use a new version folder. The
+model-only baseline on people outside the training data is still not recorded
+(`docs/baseline.md`).

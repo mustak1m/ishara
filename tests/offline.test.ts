@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   registerServiceWorker,
@@ -53,6 +56,26 @@ describe('offline service worker registration', () => {
       }),
     ).toBe(true);
     expect(calls).toEqual([{ url: '/sw.js', scope: '/' }]);
+  });
+
+  it('precaches the v2 word model, runtime config and self-hosted ORT wasm files', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const source = readFileSync(
+      resolve(root, 'src/offline/serviceWorker.js'),
+      'utf8',
+    );
+    for (const path of [
+      'models/letters/v1/model.json',
+      'models/words/v2/words_config.json',
+      'models/words/v2/words_model.onnx',
+      'models/words/v2/model.json',
+      'ort/manifest.json',
+      'ort/ort-wasm-simd-threaded.mjs',
+      'ort/ort-wasm-simd-threaded.wasm',
+    ]) {
+      expect(source).toContain(`'${path}'`);
+    }
+    expect(source).not.toContain('models/words/v1/weights.bin');
   });
 
   it('reports registration failures without throwing', async () => {

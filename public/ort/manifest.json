@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "package": "onnxruntime-web",
+  "version": "1.31.1",
+  "license": "MIT",
+  "wasmBasePath": "ort/",
+  "note": "Self-hosted ONNX Runtime Web wasm runtime used by the word model Web Worker. Loaded relative to the Vite base URL; no CDN is needed at runtime.",
+  "wasmFiles": {
+    "ort-wasm-simd-threaded.mjs": {
+      "source": "npm:onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.mjs",
+      "sha256": "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3",
+      "sizeBytes": 24738
+    },
+    "ort-wasm-simd-threaded.wasm": {
+      "source": "npm:onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.wasm",
+      "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",
+      "sizeBytes": 14848852
+    }
+  }
+}
