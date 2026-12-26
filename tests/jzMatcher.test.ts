@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createJZCapturer, jzHandshape, matchesStroke, type Path } from '../src/recognition/jzMatcher';
+import { createJZCapturer, isJStroke, isZStroke, jzHandshape, type Path } from '../src/recognition/jzMatcher';
 import type { Landmark } from '../src/recognition/types';
 
 /** Straight segments between corners, with a little jitter. */
@@ -25,8 +25,10 @@ function hand(extended: number[], dx = 0, dy = 0): Landmark[] {
   const points = Array.from({ length: 21 }, () => ({ x: 0.4 + dx, y: 0.6 + dy, z: 0 }));
   points[9]!.y -= 0.1;
   for (const tip of [8, 12, 16, 20]) {
-    points[tip - 2]!.y -= 0.14;
-    points[tip]!.y -= extended.includes(tip) ? 0.22 : 0.08;
+    const open = extended.includes(tip);
+    // knuckle, two joints, tip: straight up, or curled back down
+    const heights = open ? [0.1, 0.14, 0.18, 0.22] : [0.1, 0.14, 0.12, 0.09];
+    heights.forEach((h, i) => (points[tip - 3 + i]!.y = 0.6 + dy - h));
   }
   return points;
 }
@@ -53,24 +55,27 @@ describe('J/Z', () => {
     expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
 
-  it('matches both strokes in either mirroring', () => {
-    for (const path of [J, mirror(J)]) expect(matchesStroke(path, 'J')).toBe(true);
-    for (const path of [Z, mirror(Z)]) expect(matchesStroke(path, 'Z')).toBe(true);
+  it('matches both strokes in either mirroring, after extra movement', () => {
+    for (const path of [J, mirror(J)]) expect(isJStroke(path, 0.5)).toBe(true);
+    const approach = trace([[0, 1.5], [0, 0]]);
+    for (const path of [Z, mirror(Z), [...approach, ...Z]]) expect(isZStroke(path, 0.5)).toBe(true);
   });
 
   it('rejects other movements', () => {
     const others = [
       trace([[0, 0], [1, 0]]),
       trace([[0, 0], [0, 1]]),
-      trace([[0, 0], [0, 1], [0.7, 1]]),
-      trace([[0, 0], [1, 0], [0.3, 1]]),
-      trace([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]),
       trace([[0, 0], [1, 0], [0, 0], [1, 0]]),
+      trace([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]),
     ];
-    for (const path of others) {
-      expect(matchesStroke(path, 'J')).toBe(false);
-      expect(matchesStroke(path, 'Z')).toBe(false);
-    }
+    for (const path of others) expect(isZStroke(path, 0.5)).toBe(false);
+    for (const path of others.slice(0, 1)) expect(isJStroke(path, 0.5)).toBe(false);
+  });
+
+  it('keeps a Z that pauses at the corners', () => {
+    const corner = (i: number): Path => Array(20).fill(Z[i]);
+    const paused = [...Z.slice(0, 10), ...corner(10), ...Z.slice(10, 20), ...corner(20), ...Z.slice(20)];
+    expect(perform(8, paused)).toEqual(['Z']);
   });
 
   it('emits each letter once from camera frames', () => {

@@ -107,6 +107,7 @@ export default function SignToText() {
   const [jzRef] = useState(() => ({ current: createJZCapturer() }));
   /** Text as it was when the current J/Z handshape first appeared. */
   const textBeforeShapeRef = useRef<string | null>(null);
+  const [jzHint, setJzHint] = useState('no J/Z shape');
 
   const resetJZ = useCallback(() => {
     jzRef.current.reset();
@@ -168,6 +169,7 @@ export default function SignToText() {
         landmarks: frame.landmarks,
         aspect: frame.videoWidth / frame.videoHeight,
       });
+      setJzHint(jz.hint);
       if (jz.following) textBeforeShapeRef.current ??= decoderRef.current.text;
 
       if (jz.letter !== null) {
@@ -527,6 +529,7 @@ export default function SignToText() {
               style={{ width: `${display.progressPercent}%` }}
             />
           </div>
+          <p className="word-hint">J/Z: {jzHint}</p>
         </>
       ) : (
         <>
