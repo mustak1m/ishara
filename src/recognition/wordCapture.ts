@@ -5,6 +5,7 @@ import {
   WORD_PAUSE_LENGTH_MS,
   WORD_STILLNESS_MOTION,
 } from './wordSettings';
+import { SIGN_FRAME_LENGTH } from './signFeatures';
 import { WORD_FRAME_LENGTH } from './wordTypes';
 
 export type WordCapturePhase = 'idle' | 'capturing' | 'waiting';
@@ -131,7 +132,7 @@ export function stepWordCapture(
   if (!Number.isFinite(nowMs)) {
     throw new RangeError('nowMs must be a finite number');
   }
-  if (frame.length !== WORD_FRAME_LENGTH) {
+  if (frame.length !== WORD_FRAME_LENGTH && frame.length !== SIGN_FRAME_LENGTH) {
     throw new Error(
       `word frame must have ${WORD_FRAME_LENGTH} values; received ${frame.length}`,
     );

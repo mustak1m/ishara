@@ -1,3 +1,4 @@
+import { SIGN_CHANNELS } from './signFeatures';
 import {
   WORD_FEATURE_COUNT,
   WORD_FRAME_LENGTH,
@@ -9,6 +10,7 @@ export const WORD_MODEL_OUTPUT_NAME = 'logits';
 
 export type WordWorkerInitRequest = {
   type: 'init';
+  version: 'v2' | 'v3';
   modelUrl: string;
   wasmMjsUrl: string;
   wasmUrl: string;
@@ -52,9 +54,14 @@ export type WordWorkerResponse =
   | WordWorkerInferErrorResponse;
 
 /** Validate the 32 x 198 finite input tensor before sending it to ONNX. */
-export function validateWordFeatures(features: Float32Array): void {
+export function validateWordFeatures(features: Float32Array, version: 'v2' | 'v3' = 'v2'): void {
   const expected = WORD_SEQ * WORD_FEATURE_COUNT;
-  if (features.length !== expected) {
+  // v3 takes any number of frames; v2 takes exactly 32.
+  const wrong =
+    version === 'v3'
+      ? features.length === 0 || features.length % SIGN_CHANNELS !== 0
+      : features.length !== expected;
+  if (wrong) {
     throw new Error(
       `word features must have ${expected} values; received ${features.length}`,
     );

@@ -23,6 +23,7 @@ import {
   stepWordCapture,
   type WordCaptureState,
 } from '../../recognition/wordCapture';
+import { extractSignFrame, prepareSignWindow } from '../../recognition/signFeatures';
 import {
   extractWordFrame,
   frameHasHand,
@@ -44,7 +45,7 @@ import {
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
-import { useWordModel } from './useWordModel';
+import { useWordModel, WORD_MODEL_VERSION } from './useWordModel';
 
 type Mode = 'letters' | 'words';
 
@@ -219,11 +220,14 @@ export default function SignToText() {
       const config = wordConfigRef.current;
       if (config === null) return;
 
-      const raw = extractWordFrame({
-        pose: frame.pose,
-        leftHand: frame.leftHand,
-        rightHand: frame.rightHand,
-      });
+      const raw =
+        WORD_MODEL_VERSION === 'v3'
+          ? extractSignFrame(frame.face ?? null, frame.leftHand, frame.rightHand)
+          : extractWordFrame({
+              pose: frame.pose,
+              leftHand: frame.leftHand,
+              rightHand: frame.rightHand,
+            });
       const result = stepWordCapture(wordCaptureRef.current, {
         nowMs: frame.nowMs,
         frame: raw,
@@ -234,7 +238,10 @@ export default function SignToText() {
 
       const aspect = frame.videoWidth / frame.videoHeight;
       if (!Number.isFinite(aspect) || aspect <= 0) return;
-      const features = prepareWordWindow(result.completed, aspect);
+      const features =
+        WORD_MODEL_VERSION === 'v3'
+          ? prepareSignWindow(result.completed)
+          : prepareWordWindow(result.completed, aspect);
       if (features === null) return;
 
       const session = wordSessionRef.current;

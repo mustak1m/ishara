@@ -31,6 +31,8 @@ export function resolveHolisticTrackerAssets(
 }
 
 export type HolisticFrame = {
+  /** Face mesh points, used by the v3 word model. */
+  face?: WordPoint[];
   /** First 17 pose landmarks (indices 0..16) or null when pose is missing. */
   pose: WordPoint[] | null;
   leftHand: Landmark[] | null;
@@ -43,12 +45,14 @@ export type HolisticFrame = {
 type LandmarkSource = { x: number; y: number; z?: number };
 
 export type HolisticLandmarkerResultLike = {
+  faceLandmarks?: ReadonlyArray<ReadonlyArray<LandmarkSource>>;
   poseLandmarks?: ReadonlyArray<ReadonlyArray<LandmarkSource>>;
   leftHandLandmarks?: ReadonlyArray<ReadonlyArray<LandmarkSource>>;
   rightHandLandmarks?: ReadonlyArray<ReadonlyArray<LandmarkSource>>;
 };
 
 export type HolisticParts = {
+  face?: WordPoint[];
   pose: WordPoint[] | null;
   leftHand: Landmark[] | null;
   rightHand: Landmark[] | null;
@@ -79,7 +83,9 @@ export function holisticFrameParts(
       }
     }
   }
+  const face = result.faceLandmarks?.[0];
   return {
+    ...(face?.length ? { face: face.map(({ x, y }) => ({ x, y })) } : {}),
     pose,
     leftHand: firstHandLandmarks({ landmarks: result.leftHandLandmarks }),
     rightHand: firstHandLandmarks({ landmarks: result.rightHandLandmarks }),
@@ -365,6 +371,7 @@ export function useHolisticTracker({
       }
 
       onFrameRef.current?.({
+        face: parts.face,
         pose: parts.pose,
         leftHand: parts.leftHand,
         rightHand: parts.rightHand,

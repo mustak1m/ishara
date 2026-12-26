@@ -11,8 +11,13 @@ import type {
   WordWorkerResponse,
 } from '../../recognition/wordModel';
 
-export const WORD_CONFIG_PATH = 'models/words/v2/words_config.json';
-export const WORD_MODEL_PATH = 'models/words/v2/words_model.onnx';
+/** v2 is the default; open the site with ?words=v3 to try the contest model. */
+export const WORD_MODEL_VERSION: 'v2' | 'v3' =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('words') === 'v3'
+    ? 'v3'
+    : 'v2';
+export const WORD_CONFIG_PATH = `models/words/${WORD_MODEL_VERSION}/words_config.json`;
+export const WORD_MODEL_PATH = `models/words/${WORD_MODEL_VERSION}/words_model.onnx`;
 export const WORD_ORT_MJS_PATH = 'ort/ort-wasm-simd-threaded.mjs';
 export const WORD_ORT_WASM_PATH = 'ort/ort-wasm-simd-threaded.wasm';
 
@@ -195,6 +200,7 @@ export function useWordModel(): WordModelLoadState {
 
         const initRequest: WordWorkerInitRequest = {
           type: 'init',
+          version: WORD_MODEL_VERSION,
           modelUrl,
           wasmMjsUrl,
           wasmUrl,

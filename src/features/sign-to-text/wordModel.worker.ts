@@ -10,6 +10,7 @@ import {
   type WordWorkerRequest,
   type WordWorkerResponse,
 } from '../../recognition/wordModel';
+import { SIGN_CHANNELS } from '../../recognition/signFeatures';
 import { WORD_FEATURE_COUNT, WORD_SEQ } from '../../recognition/wordTypes';
 
 type WorkerScope = {
@@ -21,6 +22,7 @@ const workerScope = globalThis as unknown as WorkerScope;
 
 let session: ort.InferenceSession | null = null;
 let expectedClasses = 0;
+let version: 'v2' | 'v3' = 'v2';
 let queue: Promise<void> = Promise.resolve();
 
 function detailOf(cause: unknown): string {
@@ -36,6 +38,9 @@ async function handleInit(request: WordWorkerInitRequest): Promise<void> {
 
   // Single-threaded WASM works without cross-origin isolation (COOP/COEP) and
   // keeps the self-hosted runtime to one mjs + one wasm file.
+  version = request.version;
+  const inputName = version === 'v3' ? 'points' : WORD_MODEL_INPUT_NAME;
+  const outputName = version === 'v3' ? 'scores' : WORD_MODEL_OUTPUT_NAME;
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = {
     mjs: request.wasmMjsUrl,
@@ -62,19 +67,13 @@ async function handleInit(request: WordWorkerInitRequest): Promise<void> {
     executionProviders: ['wasm'],
   });
   const inputNames = Array.from(nextSession.inputNames);
-  if (
-    inputNames.length !== 1 ||
-    inputNames[0] !== WORD_MODEL_INPUT_NAME
-  ) {
+  if (inputNames.length !== 1 || inputNames[0] !== inputName) {
     throw new Error(
       `word ONNX model input must be "${WORD_MODEL_INPUT_NAME}"; received ${JSON.stringify(inputNames)}`,
     );
   }
   const outputNames = Array.from(nextSession.outputNames);
-  if (
-    outputNames.length !== 1 ||
-    outputNames[0] !== WORD_MODEL_OUTPUT_NAME
-  ) {
+  if (!outputNames.includes(outputName)) {
     throw new Error(
       `word ONNX model output must be "${WORD_MODEL_OUTPUT_NAME}"; received ${JSON.stringify(outputNames)}`,
     );
@@ -90,18 +89,18 @@ async function handleInfer(request: WordWorkerInferRequest): Promise<void> {
   if (active === null) {
     throw new Error('word model is not initialised');
   }
-  validateWordFeatures(request.features);
+  validateWordFeatures(request.features, version);
 
-  const input = new ort.Tensor('float32', request.features, [
-    1,
-    WORD_SEQ,
-    WORD_FEATURE_COUNT,
-  ]);
+  const shape =
+    version === 'v3'
+      ? [1, request.features.length / SIGN_CHANNELS, SIGN_CHANNELS]
+      : [1, WORD_SEQ, WORD_FEATURE_COUNT];
+  const input = new ort.Tensor('float32', request.features, shape);
   const startedAt = performance.now();
-  const outputs = await active.run({ [WORD_MODEL_INPUT_NAME]: input });
+  const outputs = await active.run({ [version === 'v3' ? 'points' : WORD_MODEL_INPUT_NAME]: input });
   const inferenceMs = performance.now() - startedAt;
 
-  const output = outputs[WORD_MODEL_OUTPUT_NAME];
+  const output = outputs[version === 'v3' ? 'scores' : WORD_MODEL_OUTPUT_NAME];
   if (output === undefined) {
     throw new Error(`word model did not return "${WORD_MODEL_OUTPUT_NAME}"`);
   }
