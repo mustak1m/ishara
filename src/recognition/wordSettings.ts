@@ -8,6 +8,12 @@
 /** How long the hands must stay still before a sign is captured. */
 export const WORD_PAUSE_LENGTH_MS = 650;
 
+/** A hand may vanish this long (motion blur) without ending the sign. */
+export const WORD_LOST_GRACE_MS = 300;
+
+/** Frames kept after the last movement; the rest of the pause is dropped. */
+export const WORD_TAIL_FRAMES = 3;
+
 /** Words below this confidence are underlined and can be corrected. */
 export const WORD_CONFIDENCE_THRESHOLD = 0.6;
 

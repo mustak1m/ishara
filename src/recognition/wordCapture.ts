@@ -1,4 +1,6 @@
 import {
+  WORD_LOST_GRACE_MS,
+  WORD_TAIL_FRAMES,
   WORD_MIN_CAPTURE_FRAMES,
   WORD_PAUSE_LENGTH_MS,
   WORD_STILLNESS_MOTION,
@@ -21,6 +23,10 @@ export type WordCaptureState = {
   frames: readonly Float32Array[];
   previous: Float32Array | null;
   lastMotionAtMs: number;
+  /** Frame count at the last movement; 0 if the hand never moved. */
+  movedCount?: number;
+  /** When the hand was first lost during a capture. */
+  lostAtMs?: number;
 };
 
 export type WordCaptureFrameInput = {
@@ -85,6 +91,12 @@ export function meanHandMotion(
   return count === 0 ? 0 : total / count;
 }
 
+/** Drop the still pause at the end, which the training clips did not have. */
+function trimPause(frames: readonly Float32Array[], movedCount: number): readonly Float32Array[] {
+  if (movedCount === 0) return frames;
+  return frames.slice(0, Math.max(WORD_MIN_CAPTURE_FRAMES, movedCount + WORD_TAIL_FRAMES));
+}
+
 function validateOptions(options: WordCaptureOptions): {
   pauseLengthMs: number;
   motionThreshold: number;
@@ -126,10 +138,16 @@ export function stepWordCapture(
   }
 
   if (!hasHand) {
+    if (state.phase === 'capturing') {
+      const lostAtMs = state.lostAtMs ?? nowMs;
+      if (nowMs - lostAtMs < WORD_LOST_GRACE_MS) {
+        return { state: { ...state, lostAtMs }, completed: null, capturing: true };
+      }
+    }
     if (state.phase === 'capturing' && state.frames.length >= minFrames) {
       return {
         state: createWordCaptureState(),
-        completed: state.frames,
+        completed: trimPause(state.frames, state.movedCount ?? 0),
         capturing: false,
       };
     }
@@ -184,9 +202,10 @@ export function stepWordCapture(
     state.previous === null ? 0 : meanHandMotion(state.previous, snapshot);
   const lastMotionAtMs = motion > motionThreshold ? nowMs : state.lastMotionAtMs;
   const frames = [...state.frames, snapshot];
+  const movedCount = motion > motionThreshold ? frames.length : (state.movedCount ?? 0);
 
   if (nowMs - lastMotionAtMs >= pauseLengthMs) {
-    const completed = frames.length >= minFrames ? frames : null;
+    const completed = frames.length >= minFrames ? trimPause(frames, movedCount) : null;
     return {
       state: {
         phase: completed === null ? 'idle' : 'waiting',
@@ -205,6 +224,7 @@ export function stepWordCapture(
       frames,
       previous: snapshot,
       lastMotionAtMs,
+      movedCount,
     },
     completed: null,
     capturing: true,

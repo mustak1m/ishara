@@ -112,6 +112,11 @@ describe('hands-free word capture', () => {
       frame: new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN),
       hasHand: false,
     });
+    result = feed(result.state, {
+      nowMs: 400,
+      frame: new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN),
+      hasHand: false,
+    });
     expect(result.completed).toBeNull();
     expect(result.state.phase).toBe('idle');
 
@@ -127,6 +132,12 @@ describe('hands-free word capture', () => {
       frame: new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN),
       hasHand: false,
     });
+    expect(result.completed).toBeNull();
+    result = feed(result.state, {
+      nowMs: 400,
+      frame: new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN),
+      hasHand: false,
+    });
     expect(result.completed).toHaveLength(3);
     expect(result.state).toEqual(createWordCaptureState());
 
@@ -138,6 +149,26 @@ describe('hands-free word capture', () => {
     });
     expect(stillIdle.state).toBe(idle);
     expect(stillIdle.completed).toBeNull();
+  });
+
+  it('keeps one sign through a brief loss and trims the final pause', () => {
+    let state = createWordCaptureState();
+    for (let i = 0; i < 6; i++) {
+      state = feed(state, { nowMs: i * 10, frame: makeFrame(i * 0.05), hasHand: true }).state;
+    }
+    state = feed(state, {
+      nowMs: 60,
+      frame: new Float32Array(WORD_FRAME_LENGTH).fill(Number.NaN),
+      hasHand: false,
+    }).state;
+    expect(state.phase).toBe('capturing');
+    let completed = null;
+    for (let t = 70; completed === null && t < 400; t += 10) {
+      const result = feed(state, { nowMs: t, frame: makeFrame(0.25), hasHand: true });
+      state = result.state;
+      completed = result.completed;
+    }
+    expect(completed).toHaveLength(9);
   });
 
   it('lets the next sign start after a drop or fresh movement without blocking', () => {

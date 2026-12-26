@@ -105,12 +105,15 @@ async function createHolisticLandmarker(
 ): Promise<HolisticLandmarkerTask> {
   const vision = await import('@mediapipe/tasks-vision');
   const fileset = await vision.FilesetResolver.forVisionTasks(assets.wasmBasePath);
-  return vision.HolisticLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: assets.modelAssetPath },
-    runningMode: 'VIDEO',
-    outputFaceBlendshapes: false,
-    outputPoseSegmentationMasks: false,
-  });
+  const create = (delegate: 'GPU' | 'CPU') =>
+    vision.HolisticLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: assets.modelAssetPath, delegate },
+      runningMode: 'VIDEO',
+      outputFaceBlendshapes: false,
+      outputPoseSegmentationMasks: false,
+    });
+  // GPU is usually much faster; fall back where it cannot start.
+  return create('GPU').catch(() => create('CPU'));
 }
 
 /** Load the HolisticLandmarker once per asset URL and reuse it across mounts. */
