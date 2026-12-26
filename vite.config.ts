@@ -24,9 +24,6 @@ function offlineServiceWorker(): Plugin {
       for (const fileName of Object.keys(bundle)) {
         if (!fileName.endsWith('.map')) files.add(fileName);
       }
-      // Explicitly include the J/Z templates JSON so the service worker
-      // can serve it from the cache even when offline.
-      files.add('jz/templates.json');
       const sorted = [...files].sort();
 
       const hash = createHash('sha256');

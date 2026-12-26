@@ -7,14 +7,14 @@ Bangla Sign Language, so this is presented as a demo using public ASL data.
 
 The web app runs two frozen models in the browser on the device:
 
-- **24 static letters** (A-Y without J or Z) from one hand, using the original
+- **24 static letters** (A-Y without J or Z; J and Z are matched from fingertip motion by rules) from one hand, using the original
   scikit-learn MLP ported to TypeScript.
 - **245 isolated word signs** from the supplied 245-class Kaggle ONNX artifact,
   using MediaPipe holistic landmarks and ONNX Runtime Web in a Web Worker. The
   word list is read from `words_config.json` at runtime; signs are captured
   hands-free and appended to a sentence.
 
-No video or landmarks leave the device. J and Z, speech-to-sign and the avatar
+No video or landmarks leave the device. Speech-to-sign and the avatar
 are not implemented.
 
 ## Features

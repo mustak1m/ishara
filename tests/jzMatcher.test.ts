@@ -1,146 +1,85 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { setupJZTemplates, recognizeJZFromPath, normalizePath, type Point, type Path } from '../src/recognition/jzMatcher';
+import { describe, expect, it } from 'vitest';
+import { createJZCapturer, jzHandshape, matchesStroke, type Path } from '../src/recognition/jzMatcher';
+import type { Landmark } from '../src/recognition/types';
 
-const J_SILHOUETTE: Path = [
-  [0.5, -0.2],
-  [0.6, -0.1],
-  [0.7, 0.0],
-  [0.8, 0.1],
-  [0.9, 0.3],
-  [0.9, 0.5],
-  [0.8, 0.7],
-  [0.6, 0.8],
-  [0.4, 0.7],
-  [0.3, 0.5],
-  [0.2, 0.4],
-  [0.1, 0.2],
-  [0.1, 0.1],
-  [0.2, 0.0],
-  [0.3, -0.1],
-  [0.4, -0.2],
-  [0.5, -0.2],
-  [0.6, -0.2],
-  [0.7, -0.2],
-  [0.8, -0.1],
-  [0.85, 0.0],
-  [0.82, 0.1],
-  [0.78, 0.2],
-  [0.7, 0.3],
-  [0.6, 0.4],
-  [0.5, 0.5],
-  [0.4, 0.5],
-  [0.3, 0.4],
-  [0.2, 0.3],
-  [0.1, 0.2],
-  [0.05, 0.1],
-  [0.02, 0.05],
-  [0.0, 0.0],
-  [0.0, 0.0],
-];
+/** Straight segments between corners, with a little jitter. */
+function trace(corners: Path, steps = 10): Path {
+  const path: Path = [];
+  for (let i = 1; i < corners.length; i++) {
+    const [ax, ay] = corners[i - 1]!;
+    const [bx, by] = corners[i]!;
+    for (let k = 0; k < steps; k++) {
+      const jitter = 0.01 * Math.sin(path.length * 7);
+      path.push([ax + ((bx - ax) * k) / steps + jitter, ay + ((by - ay) * k) / steps - jitter]);
+    }
+  }
+  return path;
+}
 
-const Z_SILHOUETTE: Path = [
-  [0.0, 0.0],
-  [0.1, 0.1],
-  [0.2, 0.2],
-  [0.3, 0.3],
-  [0.4, 0.5],
-  [0.5, 0.6],
-  [0.6, 0.7],
-  [0.7, 0.8],
-  [0.8, 0.9],
-  [0.9, 0.95],
-  [1.0, 0.9],
-  [0.95, 0.8],
-  [0.9, 0.65],
-  [0.85, 0.5],
-  [0.8, 0.35],
-  [0.75, 0.25],
-  [0.7, 0.15],
-  [0.65, 0.05],
-  [0.6, -0.05],
-  [0.55, -0.15],
-  [0.5, -0.25],
-  [0.45, -0.35],
-  [0.4, -0.45],
-  [0.35, -0.55],
-  [0.3, -0.65],
-  [0.25, -0.7],
-  [0.2, -0.7],
-  [0.15, -0.65],
-  [0.1, -0.6],
-  [0.05, -0.55],
-  [0.0, -0.45],
-  [0.0, -0.25],
-  [0.0, -0.1],
-  [0.0, 0.0],
-];
+const Z = trace([[0, 0], [0.9, 0.05], [0.1, 0.9], [1, 0.95]]);
+const J = trace([[0.6, 0], [0.62, 0.6], [0.5, 0.92], [0.3, 1], [0.08, 0.85], [0, 0.65]]);
+const mirror = (path: Path): Path => path.map(([x, y]) => [-x, y]);
 
-describe('J/Z matcher', () => {
-  beforeEach(() => {
-    // Reset templates module state between tests
-    // The matcher uses module-level state, so clear it before each test
-    (global as any).__JZ_TEMPLATES = undefined;
+/** Upright hand with the chosen fingers extended, moved by (dx, dy). */
+function hand(extended: number[], dx = 0, dy = 0): Landmark[] {
+  const points = Array.from({ length: 21 }, () => ({ x: 0.4 + dx, y: 0.6 + dy, z: 0 }));
+  points[9]!.y -= 0.1;
+  for (const tip of [8, 12, 16, 20]) {
+    points[tip - 2]!.y -= 0.14;
+    points[tip]!.y -= extended.includes(tip) ? 0.22 : 0.08;
+  }
+  return points;
+}
+
+/** Hold, trace the path, then rest. Returns every letter emitted. */
+function perform(tip: number, path: Path, scale = 0.2): string[] {
+  const capturer = createJZCapturer();
+  const start = path[0]!;
+  const last = path[path.length - 1]!;
+  const frames: Path = [...Array(15).fill(start), ...path, ...Array(25).fill(last)];
+  const letters: string[] = [];
+  frames.forEach(([x, y], i) => {
+    const landmarks = hand([tip], (x - start[0]) * scale, (y - start[1]) * scale);
+    const result = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+    if (result.letter !== null) letters.push(result.letter);
+  });
+  return letters;
+}
+
+describe('J/Z', () => {
+  it('reads the handshape', () => {
+    expect(jzHandshape(hand([20]), 1)).toBe('J');
+    expect(jzHandshape(hand([8]), 1)).toBe('Z');
+    expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
 
-  it('initialises J/Z templates and recognises J', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    const result = recognizeJZFromPath(J_SILHOUETTE);
-    expect(result).toBe('J');
+  it('matches both strokes in either mirroring', () => {
+    for (const path of [J, mirror(J)]) expect(matchesStroke(path, 'J')).toBe(true);
+    for (const path of [Z, mirror(Z)]) expect(matchesStroke(path, 'Z')).toBe(true);
   });
 
-  it('recognises Z against Z template', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    const result = recognizeJZFromPath(Z_SILHOUETTE);
-    expect(result).toBe('Z');
+  it('rejects other movements', () => {
+    const others = [
+      trace([[0, 0], [1, 0]]),
+      trace([[0, 0], [0, 1]]),
+      trace([[0, 0], [0, 1], [0.7, 1]]),
+      trace([[0, 0], [1, 0], [0.3, 1]]),
+      trace([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]),
+      trace([[0, 0], [1, 0], [0, 0], [1, 0]]),
+    ];
+    for (const path of others) {
+      expect(matchesStroke(path, 'J')).toBe(false);
+      expect(matchesStroke(path, 'Z')).toBe(false);
+    }
   });
 
-  it('is invariant to horizontal flip', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    // Use the flipped captured path; templates are not flipped, path is
-    const flipped = J_SILHOUETTE.map(([x, y]): Point => [-x, y]);
-    const result = recognizeJZFromPath(flipped);
-    expect(result).toBe('J');
+  it('emits each letter once from camera frames', () => {
+    expect(perform(20, J)).toEqual(['J']);
+    expect(perform(8, Z)).toEqual(['Z']);
   });
 
-  it('rejects short paths', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    // Too-short path: only 4 points
-    const shortPath: Path = [[0, 0], [1, 0], [2, 0], [3, 0]];
-    const result = recognizeJZFromPath(shortPath);
-    expect(result).toBe(null);
-  });
-
-  it('matches J even with template flip invariance', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    // A path that looks like Z to the template but J has better distance
-    const jResult = recognizeJZFromPath(J_SILHOUETTE);
-    expect(jResult).toBe('J');
-  });
-
-  it('normalizePath works correctly', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    // Add wrist offset then normalize
-    const offset: Path = J_SILHOUETTE.map(([x, y]) => [x + 10, y + 5]);
-    const normalized = normalizePath(offset);
-    expect(normalized.length).toBe(offset.length);
-    // Wrist should be at origin after normalization
-    expect(normalized[0][0]).toBeCloseTo(0, 5);
-    expect(normalized[0][1]).toBeCloseTo(0, 5);
-  });
-
-  it('matches from recognizer respect DTW threshold', () => {
-    setupJZTemplates({ J: [J_SILHOUETTE], Z: [Z_SILHOUETTE] });
-
-    // Path that's very different from J and Z should return null
-    const randomPath: Path = Array.from({ length: 32 }, () => [Math.random(), Math.random()]);
-    const result = recognizeJZFromPath(randomPath);
-    // Either null or one of the letters (depends on data), just verify it's valid
-    expect(['J', 'Z', null]).toContain(result);
+  it('ignores a still hand and tiny movements', () => {
+    expect(perform(8, Z, 0)).toEqual([]);
+    expect(perform(8, Z, 0.03)).toEqual([]);
   });
 });

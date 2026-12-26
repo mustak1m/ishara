@@ -14,6 +14,7 @@ import {
   step,
   type DecoderState,
 } from '../../recognition/decoder';
+import { createJZCapturer } from '../../recognition/jzMatcher';
 import { predict } from '../../recognition/mlp';
 import { normalise } from '../../recognition/normalise';
 import type { LetterModel } from '../../recognition/types';
@@ -103,6 +104,14 @@ export default function SignToText() {
   const wordCaptureRef = useRef<WordCaptureState>(createWordCaptureState());
   const sentenceRef = useRef<SentenceWord[]>([]);
   const wordSessionRef = useRef(0);
+  const [jzRef] = useState(() => ({ current: createJZCapturer() }));
+  /** Text as it was when the current J/Z handshape first appeared. */
+  const textBeforeShapeRef = useRef<string | null>(null);
+
+  const resetJZ = useCallback(() => {
+    jzRef.current.reset();
+    textBeforeShapeRef.current = null;
+  }, [jzRef]);
 
   useEffect(() => {
     letterModelRef.current = letterModel.model;
@@ -129,6 +138,7 @@ export default function SignToText() {
   }, []);
 
   const resetPerFrameState = useCallback(() => {
+    resetJZ();
     decoderRef.current = resetDecoder(decoderRef.current);
     publishDisplay({
       text: decoderRef.current.text,
@@ -136,7 +146,7 @@ export default function SignToText() {
       confidencePercent: null,
       progressPercent: 0,
     });
-  }, [publishDisplay]);
+  }, [publishDisplay, resetJZ]);
 
   const resetWordCapture = useCallback(() => {
     wordSessionRef.current += 1;
@@ -153,13 +163,32 @@ export default function SignToText() {
         if (features !== null) probs = predict(model, features);
       }
 
-      // J/Z capture & match check
-      const hasHand = frame.landmarks !== null;
-      const jzLetter = letterModel.jz.tick(frame.nowMs, hasHand);
-      if (jzLetter !== null) {
-        setNotice(`Added ${jzLetter}`);
-        speech.speak(jzLetter);
-        letterModel.jz.reset();
+      const jz = jzRef.current.step({
+        nowMs: frame.nowMs,
+        landmarks: frame.landmarks,
+        aspect: frame.videoWidth / frame.videoHeight,
+      });
+      if (jz.following) textBeforeShapeRef.current ??= decoderRef.current.text;
+
+      if (jz.letter !== null) {
+        // Replace any static letter (such as I or D) added before the movement.
+        const before = textBeforeShapeRef.current ?? decoderRef.current.text;
+        decoderRef.current = { ...decoderRef.current, text: `${before}${jz.letter}` };
+        setNotice(`Added ${jz.letter}`);
+        speech.speak(jz.letter);
+      }
+      if (!jz.following) textBeforeShapeRef.current = null;
+
+      // No static letters while tracing, or while the same shape is still held.
+      if (model !== null && (jz.busy || jz.letter !== null)) {
+        decoderRef.current = resetDecoder(decoderRef.current);
+        publishDisplay({
+          text: decoderRef.current.text,
+          letter: jz.letter,
+          confidencePercent: null,
+          progressPercent: 0,
+        });
+        return;
       }
 
       const result = step(decoderRef.current, probs, frame.nowMs);
@@ -180,7 +209,7 @@ export default function SignToText() {
         if (result.accepted !== ' ') speech.speak(result.accepted);
       }
     },
-    [publishDisplay, speech.speak, letterModel.jz],
+    [publishDisplay, speech.speak, jzRef],
   );
 
   const handleWordFrame = useCallback(
@@ -314,6 +343,7 @@ export default function SignToText() {
   };
 
   const applyTextEdit = (edit: (state: DecoderState) => DecoderState) => {
+    resetJZ();
     decoderRef.current = edit(decoderRef.current);
     publishDisplay({
       ...displayRef.current,
@@ -479,7 +509,7 @@ export default function SignToText() {
             </span>
             <span className="decoder-confidence">
               {display.confidencePercent === null
-                ? 'no hand'
+                ? handTracker.handPresent ? 'J/Z motion' : 'no hand'
                 : `${display.confidencePercent}%`}
             </span>
           </div>
