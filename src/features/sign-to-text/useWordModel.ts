@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../../assetUrl';
+import { createSignoModel } from '../../recognition/signoModel';
 import {
   parseWordConfig,
   WordModelValidationError,
@@ -12,12 +13,12 @@ import type {
 } from '../../recognition/wordModel';
 
 /** v3 is the default; open the site with ?words=v2 to compare with v2. */
-export const WORD_MODEL_VERSION: 'v2' | 'v3' =
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('words') === 'v2'
-    ? 'v2'
-    : 'v3';
+const requested =
+  typeof location !== 'undefined' ? new URLSearchParams(location.search).get('words') : null;
+export const WORD_MODEL_VERSION: 'v2' | 'v3' | 'v4' =
+  requested === 'v2' || requested === 'v4' ? requested : 'v3';
 export const WORD_CONFIG_PATH = `models/words/${WORD_MODEL_VERSION}/words_config.json`;
-export const WORD_MODEL_PATH = `models/words/${WORD_MODEL_VERSION}/words_model.onnx`;
+export const WORD_MODEL_PATH = `models/words/${WORD_MODEL_VERSION}/words_model.${WORD_MODEL_VERSION === 'v4' ? 'bin' : 'onnx'}`;
 export const WORD_ORT_MJS_PATH = 'ort/ort-wasm-simd-threaded.mjs';
 export const WORD_ORT_WASM_PATH = 'ort/ort-wasm-simd-threaded.wasm';
 
@@ -112,10 +113,17 @@ export function useWordModel(): WordModelLoadState {
   const [attempt, setAttempt] = useState(0);
 
   const workerRef = useRef<Worker | null>(null);
+  const signoRef = useRef<((features: Float32Array) => number[]) | null>(null);
   const pendingRef = useRef(new Map<number, PendingPrediction>());
   const nextIdRef = useRef(1);
 
   const predict = useCallback((features: Float32Array): Promise<WordPrediction> => {
+    const signo = signoRef.current;
+    if (signo !== null) {
+      const start = performance.now();
+      const probabilities = signo(features);
+      return Promise.resolve({ probabilities, inferenceMs: performance.now() - start });
+    }
     const worker = workerRef.current;
     if (worker === null) {
       return Promise.reject(new Error('Word model is not ready.'));
@@ -156,8 +164,17 @@ export function useWordModel(): WordModelLoadState {
     };
 
     fetchWordConfig(configUrl, controller.signal)
-      .then((nextConfig) => {
+      .then(async (nextConfig) => {
         if (disposed || controller.signal.aborted) return;
+        if (WORD_MODEL_VERSION === 'v4') {
+          const response = await fetch(modelUrl, { signal: controller.signal });
+          if (!response.ok) throw new Error(`Could not load the v4 weights (${response.status}).`);
+          const weights = new Float32Array(await response.arrayBuffer());
+          signoRef.current = createSignoModel(weights, nextConfig.words.length);
+          setConfig(nextConfig);
+          setStatus('ready');
+          return;
+        }
         const created = createWordWorker();
         worker = created;
         workerRef.current = created;
@@ -200,7 +217,7 @@ export function useWordModel(): WordModelLoadState {
 
         const initRequest: WordWorkerInitRequest = {
           type: 'init',
-          version: WORD_MODEL_VERSION,
+          version: WORD_MODEL_VERSION as 'v2' | 'v3',
           modelUrl,
           wasmMjsUrl,
           wasmUrl,

@@ -45,6 +45,7 @@ import {
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
+import { prepareSignoWindow } from '../../recognition/signoModel';
 import { useWordModel, WORD_MODEL_VERSION } from './useWordModel';
 
 type Mode = 'letters' | 'words';
@@ -108,7 +109,6 @@ export default function SignToText() {
   const [jzRef] = useState(() => ({ current: createJZCapturer() }));
   /** Text as it was when the current J/Z handshape first appeared. */
   const textBeforeShapeRef = useRef<string | null>(null);
-  const [jzHint, setJzHint] = useState('no J/Z shape');
 
   const resetJZ = useCallback(() => {
     jzRef.current.reset();
@@ -170,7 +170,6 @@ export default function SignToText() {
         landmarks: frame.landmarks,
         aspect: frame.videoWidth / frame.videoHeight,
       });
-      setJzHint(jz.hint);
       if (jz.following) textBeforeShapeRef.current ??= decoderRef.current.text;
 
       if (jz.letter !== null) {
@@ -241,7 +240,9 @@ export default function SignToText() {
       const features =
         WORD_MODEL_VERSION === 'v3'
           ? prepareSignWindow(result.completed)
-          : prepareWordWindow(result.completed, aspect);
+          : WORD_MODEL_VERSION === 'v4'
+            ? prepareSignoWindow(result.completed)
+            : prepareWordWindow(result.completed, aspect);
       if (features === null) return;
 
       const session = wordSessionRef.current;
@@ -518,7 +519,7 @@ export default function SignToText() {
             </span>
             <span className="decoder-confidence">
               {display.confidencePercent === null
-                ? handTracker.handPresent ? 'J/Z motion' : 'no hand'
+                ? handTracker.handPresent ? '…' : 'no hand'
                 : `${display.confidencePercent}%`}
             </span>
           </div>
@@ -536,7 +537,6 @@ export default function SignToText() {
               style={{ width: `${display.progressPercent}%` }}
             />
           </div>
-          <p className="word-hint">J/Z: {jzHint}</p>
         </>
       ) : (
         <>

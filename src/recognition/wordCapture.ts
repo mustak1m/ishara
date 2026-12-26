@@ -1,5 +1,6 @@
 import {
   WORD_LOST_GRACE_MS,
+  WORD_MAX_CAPTURE_MS,
   WORD_TAIL_FRAMES,
   WORD_MIN_CAPTURE_FRAMES,
   WORD_PAUSE_LENGTH_MS,
@@ -26,6 +27,8 @@ export type WordCaptureState = {
   lastMotionAtMs: number;
   /** Frame count at the last movement; 0 if the hand never moved. */
   movedCount?: number;
+  /** When this capture began. */
+  startedAtMs?: number;
   /** When the hand was first lost during a capture. */
   lostAtMs?: number;
 };
@@ -171,6 +174,7 @@ export function stepWordCapture(
         frames: [snapshot],
         previous: snapshot,
         lastMotionAtMs: nowMs,
+        startedAtMs: nowMs,
       },
       completed: null,
       capturing: true,
@@ -187,6 +191,7 @@ export function stepWordCapture(
           frames: [snapshot],
           previous: snapshot,
           lastMotionAtMs: nowMs,
+          startedAtMs: nowMs,
         },
         completed: null,
         capturing: true,
@@ -205,7 +210,8 @@ export function stepWordCapture(
   const frames = [...state.frames, snapshot];
   const movedCount = motion > motionThreshold ? frames.length : (state.movedCount ?? 0);
 
-  if (nowMs - lastMotionAtMs >= pauseLengthMs) {
+  const startedAtMs = state.startedAtMs ?? nowMs;
+  if (nowMs - lastMotionAtMs >= pauseLengthMs || nowMs - startedAtMs >= WORD_MAX_CAPTURE_MS) {
     const completed = frames.length >= minFrames ? trimPause(frames, movedCount) : null;
     return {
       state: {
@@ -226,6 +232,7 @@ export function stepWordCapture(
       previous: snapshot,
       lastMotionAtMs,
       movedCount,
+      startedAtMs,
     },
     completed: null,
     capturing: true,

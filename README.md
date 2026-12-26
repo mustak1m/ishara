@@ -221,3 +221,7 @@ features; the frozen 20-word v1 CNN + Transformer artifacts remain under
 replaced in this repository; future changes use a new version folder. The
 model-only baseline on people outside the training data is still not recorded
 (`docs/baseline.md`).
+
+## Word model v4
+
+Open with `?words=v4` for 1,000 signs from [Signo](https://github.com/johnsoni7/ML-Mini_Project), used with permission. Non-commercial use only; see `public/models/words/v4/NOTICE.md`.
