@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { HandLandmarker as HandLandmarkerTask } from '@mediapipe/tasks-vision';
 import { resolveAssetUrl } from '../assetUrl';
 import { HAND_POINT_COUNT, type Landmark } from '../recognition/types';
-import { clearCanvas, drawMirroredPreview, fitCanvasToVideo } from './drawHand';
+import { clearCanvas, drawHand, fitCanvasToVideo } from './drawHand';
 
 export type HandTrackerAssets = {
   wasmBasePath: string;
@@ -291,9 +291,9 @@ export function useHandTracker({
       }
 
       const landmarks = firstHandLandmarks(result);
-      try {
-        drawMirroredPreview(ctx, video, landmarks, canvas.width, canvas.height);
-      } catch {
+      if (landmarks) {
+        drawHand(ctx, landmarks, canvas.width, canvas.height);
+      } else {
         clearCanvas(ctx, canvas.width, canvas.height);
       }
 

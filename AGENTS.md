@@ -98,10 +98,8 @@ recorded on people outside the training data.
   The prototype applies taught samples in test mode when they exist; the
   design's T6 requires test mode with personal samples **off by default**, so
   make that explicit in the UI and in the reported score.
-- The preview is mirrored; landmarks are passed to the model unmirrored.
-  Visibly, the single preview canvas draws the mirrored video frame and the
-  hand skeleton together so the overlay stays on the hand regardless of CSS or
-  browser video scaling.
+- The prototype mirrors only the preview (`scaleX(-1)`); landmarks are passed to
+  the model unmirrored.
 
 ## Commands (Windows / PowerShell)
 

@@ -14,7 +14,6 @@ describe('App sign-to-text screen', () => {
     expect(html).toContain('Stop camera');
     expect(html).toContain('Camera preview');
     expect(html).toContain('Mirrored camera preview');
-    expect(html).toMatch(/<canvas[^>]*aria-label="Mirrored camera preview"/);
     expect(html).toContain('Current letter');
     expect(html).toContain('no hand');
     expect(html).toContain('Letter hold progress');

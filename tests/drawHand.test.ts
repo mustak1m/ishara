@@ -3,7 +3,6 @@ import {
   clearCanvas,
   DEFAULT_HAND_STYLE,
   drawHand,
-  drawMirroredPreview,
   fitCanvasToVideo,
   HAND_CONNECTIONS,
 } from '../src/camera/drawHand';
@@ -23,9 +22,6 @@ function fakeContext(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
     clearRect: record('clearRect'),
     save: record('save'),
     restore: record('restore'),
-    translate: record('translate'),
-    scale: record('scale'),
-    drawImage: record('drawImage'),
     beginPath: record('beginPath'),
     moveTo: record('moveTo'),
     lineTo: record('lineTo'),
@@ -120,52 +116,6 @@ describe('drawHand', () => {
 
     expect(callsOf(calls, 'arc')).toHaveLength(20);
     expect(callsOf(calls, 'lineTo').every((call) => call.args.every(Number.isFinite))).toBe(true);
-  });
-});
-
-describe('drawMirroredPreview', () => {
-  it('draws the video and skeleton together under one mirrored transform', () => {
-    const { ctx, calls } = fakeContext();
-    const video = { tag: 'fake-video' } as unknown as CanvasImageSource;
-
-    drawMirroredPreview(ctx, video, makeHand(), 640, 480);
-
-    expect(callsOf(calls, 'clearRect')[0]?.args).toEqual([0, 0, 640, 480]);
-    expect(callsOf(calls, 'translate')[0]?.args).toEqual([640, 0]);
-    expect(callsOf(calls, 'scale')[0]?.args).toEqual([-1, 1]);
-    expect(callsOf(calls, 'drawImage')[0]?.args).toEqual([video, 0, 0, 640, 480]);
-
-    const methods = calls.map((call) => call.method);
-    const drawImageIndex = methods.indexOf('drawImage');
-    expect(drawImageIndex).toBeGreaterThan(methods.indexOf('scale'));
-    expect(methods.indexOf('lineTo')).toBeGreaterThan(drawImageIndex);
-    expect(methods.lastIndexOf('restore')).toBeGreaterThan(methods.indexOf('fill'));
-
-    // Skeleton is still drawn in raw landmark coordinates; the outer
-    // transform mirrors preview and skeleton together.
-    expect(callsOf(calls, 'moveTo')[0]?.args).toEqual([0, 0]);
-    expect(callsOf(calls, 'lineTo')[0]?.args).toEqual([32, 12]);
-  });
-
-  it('draws the camera frame without a skeleton when no hand is detected', () => {
-    const { ctx, calls } = fakeContext();
-    const video = { tag: 'fake-video' } as unknown as CanvasImageSource;
-
-    drawMirroredPreview(ctx, video, null, 640, 480);
-
-    expect(callsOf(calls, 'drawImage')).toHaveLength(1);
-    expect(callsOf(calls, 'lineTo')).toHaveLength(0);
-    expect(callsOf(calls, 'arc')).toHaveLength(0);
-  });
-
-  it('ignores zero or non-finite dimensions', () => {
-    const { ctx, calls } = fakeContext();
-    const video = { tag: 'fake-video' } as unknown as CanvasImageSource;
-
-    drawMirroredPreview(ctx, video, makeHand(), 0, 480);
-    drawMirroredPreview(ctx, video, makeHand(), 640, Number.NaN);
-
-    expect(calls).toHaveLength(0);
   });
 });
 

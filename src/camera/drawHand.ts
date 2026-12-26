@@ -73,13 +73,23 @@ export function fitCanvasToVideo(
   return true;
 }
 
-function drawSkeleton(
+/**
+ * Clear the overlay and draw one hand skeleton in unmirrored image coordinates.
+ *
+ * MediaPipe landmarks are normalised to [0, 1] relative to the video frame.
+ * The preview is mirrored with CSS (scaleX(-1)) around both the video and the
+ * canvas, so the canvas itself draws raw coordinates. The model still sees
+ * unmirrored coordinates. Passing null (or an invalid hand) just clears.
+ */
+export function drawHand(
   ctx: CanvasRenderingContext2D,
   landmarks: readonly Landmark[] | null,
   width: number,
   height: number,
-  style: Partial<HandStyle>,
+  style: Partial<HandStyle> = {},
 ): void {
+  if (!(width > 0) || !(height > 0)) return;
+  ctx.clearRect(0, 0, width, height);
   if (!landmarks || landmarks.length !== HAND_POINT_COUNT) return;
 
   const resolved: HandStyle = { ...DEFAULT_HAND_STYLE, ...style };
@@ -115,50 +125,5 @@ function drawSkeleton(
     ctx.arc(x, y, resolved.pointRadius, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
-}
-
-/**
- * Clear the overlay and draw one hand skeleton in unmirrored image coordinates.
- *
- * MediaPipe landmarks are normalised to [0, 1] relative to the video frame.
- * The model receives these unmirrored coordinates. Use drawMirroredPreview for
- * the visible preview so the video frame and skeleton share one transform.
- */
-export function drawHand(
-  ctx: CanvasRenderingContext2D,
-  landmarks: readonly Landmark[] | null,
-  width: number,
-  height: number,
-  style: Partial<HandStyle> = {},
-): void {
-  if (!(width > 0) || !(height > 0)) return;
-  ctx.clearRect(0, 0, width, height);
-  drawSkeleton(ctx, landmarks, width, height, style);
-}
-
-/**
- * Draw the mirrored camera preview and its skeleton on the same canvas.
- *
- * Rendering the video frame and the landmarks together in one mirrored
- * coordinate space keeps the tracking overlay exactly over the hand regardless
- * of CSS layout, browser video scaling or device-pixel ratio. Callers still
- * pass the raw unmirrored landmarks to the model.
- */
-export function drawMirroredPreview(
-  ctx: CanvasRenderingContext2D,
-  video: CanvasImageSource,
-  landmarks: readonly Landmark[] | null,
-  width: number,
-  height: number,
-  style: Partial<HandStyle> = {},
-): void {
-  if (!(width > 0) || !(height > 0)) return;
-  ctx.clearRect(0, 0, width, height);
-  ctx.save();
-  ctx.translate(width, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(video, 0, 0, width, height);
-  drawSkeleton(ctx, landmarks, width, height, style);
   ctx.restore();
 }

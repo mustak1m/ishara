@@ -23,10 +23,9 @@ React + TypeScript + Vite web app that ports it.
   fixtures: class order identical, probabilities within 0.001 (worst observed
   0.0000967 over the 30 fixture cases).
 - **T4 (done):** camera and hand tracking hooks (`useCamera`,
-  `useHandTracker`), a single-canvas mirrored preview that draws the camera
-  frame and hand skeleton together (`drawMirroredPreview` / `drawHand`), and a
-  clean start/stop/error UI. Camera tracks and the animation loop stop on
-  unmount, and Strict Mode's double mount is handled.
+  `useHandTracker`), CSS-mirrored preview with a canvas skeleton overlay
+  (`drawHand`), and a clean start/stop/error UI. Camera tracks and the
+  animation loop stop on unmount, and Strict Mode's double mount is handled.
   MediaPipe assets are now self-hosted under `public/mediapipe/` (T7).
 - **T5 (done):** pure decoder (`step` in `src/recognition/decoder.ts`:
   8-frame averaging, 0.7 confidence, 0.9 s hold, one-shot add, 1.2 s
@@ -124,12 +123,9 @@ on people.
   landmarks stay in refs; React state changes only when tracking status or
   hand presence changes. `onFrame` receives the 21 unmirrored landmarks (or
   `null`) with timestamps and video size for T5's decoder.
-- `src/camera/drawHand.ts` — pure 2D-canvas drawing: `drawHand` strokes the 21
-  MediaPipe connections and landmark dots in image coordinates, and
-  `drawMirroredPreview` draws the video frame and skeleton together on one
-  canvas under a shared horizontal mirror. The model still receives unmirrored
-  landmarks. A single canvas avoids overlaying a CSS-transformed video, so the
-  skeleton stays on the hand across browsers, aspect ratios and scaling.
+- `src/camera/drawHand.ts` — pure 2D-canvas skeleton drawing (the 21 MediaPipe
+  hand connections and landmark dots in unmirrored image coordinates;
+  `scaleX(-1)` on the preview container mirrors video and canvas together).
 - `tests/camera.test.ts`, `tests/drawHand.test.ts`, `tests/handTracker.test.ts`
   cover camera constraint/error mapping, drawing geometry, asset overrides and
   landmark extraction.

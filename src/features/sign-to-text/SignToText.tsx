@@ -523,14 +523,9 @@ export default function SignToText() {
             muted
             playsInline
             autoPlay
-            aria-hidden="true"
-          />
-          <canvas
-            ref={canvasRef}
-            className="camera-stage__canvas"
-            role="img"
             aria-label="Mirrored camera preview"
           />
+          <canvas ref={canvasRef} className="camera-stage__canvas" aria-hidden="true" />
         </div>
         {!camera.isActive && <p className="camera-stage__placeholder">Camera preview</p>}
       </div>
