@@ -153,6 +153,15 @@ export default function SignToText() {
         if (features !== null) probs = predict(model, features);
       }
 
+      // J/Z capture & match check
+      const hasHand = frame.landmarks !== null;
+      const jzLetter = letterModel.jz.tick(frame.nowMs, hasHand);
+      if (jzLetter !== null) {
+        setNotice(`Added ${jzLetter}`);
+        speech.speak(jzLetter);
+        letterModel.jz.reset();
+      }
+
       const result = step(decoderRef.current, probs, frame.nowMs);
       decoderRef.current = result.state;
 
@@ -171,7 +180,7 @@ export default function SignToText() {
         if (result.accepted !== ' ') speech.speak(result.accepted);
       }
     },
-    [publishDisplay, speech.speak],
+    [publishDisplay, speech.speak, letterModel.jz],
   );
 
   const handleWordFrame = useCallback(
