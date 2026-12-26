@@ -19,6 +19,9 @@ const MOVE_WINDOW_MS = 250;
 const MOVE_DISTANCE = 0.3;
 const REST_MS = 450; // long enough to survive the pauses at Z's corners
 const GAP_MS = 350; // tolerated tracking or handshape dropout
+const J_TWIST_MS = 1200; // the wrist twist in J hides the pinky-only shape
+const J_DROP = 0.45;
+const J_SWEEP = 0.25;
 const MAX_STROKE_MS = 4000;
 const MIN_STROKE_SIZE = 0.7;
 const MIN_STROKE_POINTS = 6;
@@ -90,6 +93,21 @@ const TEMPLATES: Record<JZLetter, Path[]> = {
   Z: [0.7, 1, 1.4].map((w) => prepare(stretch(Z_SHAPE, w))),
 };
 
+/**
+ * I and J share a handshape and only J moves, so J just needs a clear downward
+ * movement plus some sideways travel, however the wrist turns.
+ */
+export function isJStroke(path: Path, handSize: number): boolean {
+  let top = Infinity;
+  let drop = 0;
+  for (const [, y] of path) {
+    top = Math.min(top, y);
+    drop = Math.max(drop, y - top);
+  }
+  const xs = path.map((p) => p[0]);
+  return drop >= handSize * J_DROP && Math.max(...xs) - Math.min(...xs) >= handSize * J_SWEEP;
+}
+
 /** True when the stroke looks like the given letter, in either mirroring. */
 export function matchesStroke(path: Path, letter: JZLetter): boolean {
   if (path.length < MIN_STROKE_POINTS) return false;
@@ -139,6 +157,7 @@ export function createJZCapturer() {
     const path = stroke;
     stroke = [];
     if (shape === null || path.length === 0) return null;
+    if (shape === 'J') return isJStroke(path, handSize) ? 'J' : null;
     const xs = path.map((p) => p[0]);
     const ys = path.map((p) => p[1]);
     const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
@@ -148,7 +167,7 @@ export function createJZCapturer() {
   const step = ({ nowMs, landmarks, aspect }: JZInput): JZResult => {
     const seen = landmarks === null ? null : jzHandshape(landmarks, aspect);
 
-    if (shape !== null && (seen !== shape && nowMs - lastShape > GAP_MS)) {
+    if (shape !== null && (seen !== shape && nowMs - lastShape > (shape === 'J' && stroke.length > 0 ? J_TWIST_MS : GAP_MS))) {
       const letter = latched ? null : finish();
       reset();
       return { letter, busy: false, following: false };

@@ -78,6 +78,19 @@ describe('J/Z', () => {
     expect(perform(8, Z)).toEqual(['Z']);
   });
 
+  it('accepts J when the handshape is lost during the twist', () => {
+    const capturer = createJZCapturer();
+    const letters: string[] = [];
+    const frames: Path = [...Array(15).fill(J[0]), ...J, ...Array(30).fill(J[J.length - 1])];
+    frames.forEach(([x, y], i) => {
+      const fingers = i > 30 ? [] : [20];
+      const landmarks = hand(fingers, (x - 0.6) * 0.2, y * 0.2);
+      const { letter } = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+      if (letter !== null) letters.push(letter);
+    });
+    expect(letters).toEqual(['J']);
+  });
+
   it('ignores a still hand and tiny movements', () => {
     expect(perform(8, Z, 0)).toEqual([]);
     expect(perform(8, Z, 0.03)).toEqual([]);
