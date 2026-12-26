@@ -1,0 +1,407 @@
+{
+  "schemaVersion": 1,
+  "id": "ishara-words-v1",
+  "version": "v1",
+  "status": "frozen",
+  "classes": [
+    "hello",
+    "thankyou",
+    "please",
+    "yes",
+    "no",
+    "where",
+    "who",
+    "why",
+    "wait",
+    "go",
+    "finish",
+    "now",
+    "later",
+    "tomorrow",
+    "yesterday",
+    "water",
+    "drink",
+    "sick",
+    "find",
+    "bye"
+  ],
+  "seq": 32,
+  "aspect": 0.75,
+  "posePoints": [
+    0,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "featureCount": 198,
+  "file": "weights.bin",
+  "sha256": "838c37bd30947a4d6065d76e260329b2232417aeb89ebd75476f703684332c3f",
+  "sizeBytes": 4052816,
+  "dtype": "float32-le",
+  "tensors": {
+    "pos": {
+      "shape": [
+        1,
+        32,
+        192
+      ],
+      "offset": 0,
+      "count": 6144
+    },
+    "stem.weight": {
+      "shape": [
+        192,
+        198
+      ],
+      "offset": 6144,
+      "count": 38016
+    },
+    "stem.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 44160,
+      "count": 192
+    },
+    "convs.0.net.0.weight": {
+      "shape": [
+        192,
+        192,
+        5
+      ],
+      "offset": 44352,
+      "count": 184320
+    },
+    "convs.0.net.0.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 228672,
+      "count": 192
+    },
+    "convs.0.net.1.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 228864,
+      "count": 192
+    },
+    "convs.0.net.1.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 229056,
+      "count": 192
+    },
+    "convs.0.net.1.running_mean": {
+      "shape": [
+        192
+      ],
+      "offset": 229248,
+      "count": 192
+    },
+    "convs.0.net.1.running_var": {
+      "shape": [
+        192
+      ],
+      "offset": 229440,
+      "count": 192
+    },
+    "convs.1.net.0.weight": {
+      "shape": [
+        192,
+        192,
+        5
+      ],
+      "offset": 229632,
+      "count": 184320
+    },
+    "convs.1.net.0.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 413952,
+      "count": 192
+    },
+    "convs.1.net.1.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 414144,
+      "count": 192
+    },
+    "convs.1.net.1.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 414336,
+      "count": 192
+    },
+    "convs.1.net.1.running_mean": {
+      "shape": [
+        192
+      ],
+      "offset": 414528,
+      "count": 192
+    },
+    "convs.1.net.1.running_var": {
+      "shape": [
+        192
+      ],
+      "offset": 414720,
+      "count": 192
+    },
+    "encoder.layers.0.self_attn.in_proj_weight": {
+      "shape": [
+        576,
+        192
+      ],
+      "offset": 414912,
+      "count": 110592
+    },
+    "encoder.layers.0.self_attn.in_proj_bias": {
+      "shape": [
+        576
+      ],
+      "offset": 525504,
+      "count": 576
+    },
+    "encoder.layers.0.self_attn.out_proj.weight": {
+      "shape": [
+        192,
+        192
+      ],
+      "offset": 526080,
+      "count": 36864
+    },
+    "encoder.layers.0.self_attn.out_proj.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 562944,
+      "count": 192
+    },
+    "encoder.layers.0.linear1.weight": {
+      "shape": [
+        384,
+        192
+      ],
+      "offset": 563136,
+      "count": 73728
+    },
+    "encoder.layers.0.linear1.bias": {
+      "shape": [
+        384
+      ],
+      "offset": 636864,
+      "count": 384
+    },
+    "encoder.layers.0.linear2.weight": {
+      "shape": [
+        192,
+        384
+      ],
+      "offset": 637248,
+      "count": 73728
+    },
+    "encoder.layers.0.linear2.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 710976,
+      "count": 192
+    },
+    "encoder.layers.0.norm1.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 711168,
+      "count": 192
+    },
+    "encoder.layers.0.norm1.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 711360,
+      "count": 192
+    },
+    "encoder.layers.0.norm2.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 711552,
+      "count": 192
+    },
+    "encoder.layers.0.norm2.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 711744,
+      "count": 192
+    },
+    "encoder.layers.1.self_attn.in_proj_weight": {
+      "shape": [
+        576,
+        192
+      ],
+      "offset": 711936,
+      "count": 110592
+    },
+    "encoder.layers.1.self_attn.in_proj_bias": {
+      "shape": [
+        576
+      ],
+      "offset": 822528,
+      "count": 576
+    },
+    "encoder.layers.1.self_attn.out_proj.weight": {
+      "shape": [
+        192,
+        192
+      ],
+      "offset": 823104,
+      "count": 36864
+    },
+    "encoder.layers.1.self_attn.out_proj.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 859968,
+      "count": 192
+    },
+    "encoder.layers.1.linear1.weight": {
+      "shape": [
+        384,
+        192
+      ],
+      "offset": 860160,
+      "count": 73728
+    },
+    "encoder.layers.1.linear1.bias": {
+      "shape": [
+        384
+      ],
+      "offset": 933888,
+      "count": 384
+    },
+    "encoder.layers.1.linear2.weight": {
+      "shape": [
+        192,
+        384
+      ],
+      "offset": 934272,
+      "count": 73728
+    },
+    "encoder.layers.1.linear2.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 1008000,
+      "count": 192
+    },
+    "encoder.layers.1.norm1.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 1008192,
+      "count": 192
+    },
+    "encoder.layers.1.norm1.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 1008384,
+      "count": 192
+    },
+    "encoder.layers.1.norm2.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 1008576,
+      "count": 192
+    },
+    "encoder.layers.1.norm2.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 1008768,
+      "count": 192
+    },
+    "head.0.weight": {
+      "shape": [
+        192
+      ],
+      "offset": 1008960,
+      "count": 192
+    },
+    "head.0.bias": {
+      "shape": [
+        192
+      ],
+      "offset": 1009152,
+      "count": 192
+    },
+    "head.2.weight": {
+      "shape": [
+        20,
+        192
+      ],
+      "offset": 1009344,
+      "count": 3840
+    },
+    "head.2.bias": {
+      "shape": [
+        20
+      ],
+      "offset": 1013184,
+      "count": 20
+    }
+  },
+  "architecture": {
+    "type": "conv-transformer",
+    "inputFeatures": 198,
+    "seq": 32,
+    "points": 49,
+    "pointLayout": "left hand 0-20, right hand 21-41, pose [nose, left/right shoulders, left/right elbows, left/right wrists] 42-48",
+    "featureLayout": "98 positions (x,y per point), 2 hand-present flags (left,right), 98 movement (next - previous where both frames saw the point)",
+    "dims": {
+      "model": 192,
+      "heads": 4,
+      "feedForward": 384,
+      "encoderLayers": 2,
+      "convKernel": 5,
+      "convBlocks": 2,
+      "dropout": 0.2
+    },
+    "parameterCount": 1013204
+  },
+  "featureRecipe": {
+    "source": "MediaPipe Holistic landmarks: both hands (21 each) + pose points [0,11,12,13,14,15,16]",
+    "steps": [
+      "keep frames where either hand has at least one visible x coordinate; need at least 3 frames",
+      "multiply x by aspect (0.75)",
+      "subtract the mean of both shoulders over kept frames; divide by the mean shoulder width",
+      "resample frames to 32 by nearest index from linspace(0, n-1, 32)",
+      "flatten positions, append hand flags, append per-frame movement with missing points as 0"
+    ]
+  },
+  "scores": {
+    "testTop1": 0.8964757919311523,
+    "testTop3": 0.9574155807495117,
+    "testRecordings": 1362,
+    "testSigners": 4,
+    "note": "Reported by the Kaggle notebook on held-out participants (unseen signers). Correctness has not been verified by an ASL-fluent reviewer."
+  },
+  "sourceArtifacts": {
+    "notebook": "ml/words/ishara_words_kaggle.ipynb",
+    "config": "ml/words/words_config.json",
+    "model": "ml/words/words_model.pt",
+    "notebookSha256": "29f984ff74ced771c7c3e6fd6140bf901b0c506d90568d677b8f825659739dc0",
+    "configSha256": "cee019698414017b1c4c3ccadb3917c50ee56179d5728863aae5ed794f567115",
+    "modelSha256": "5f8f29425280ffc078d93945a53b971a8a35ae48d03b39066cdea93e57bd6af1",
+    "torchVersion": "2.16.0+cpu"
+  }
+}

@@ -20,5 +20,7 @@ Thumbs.db
 raw-video/
 captures/
 
-# Local Python virtual environments for fixture generation
+# Local Python virtual environments and bytecode for fixture generation
 .venv*/
+__pycache__/
+*.pyc

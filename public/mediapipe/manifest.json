@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "wasmBasePath": "mediapipe/wasm",
   "modelAssetPath": "mediapipe/hand_landmarker.task",
-  "note": "Self-hosted copies of the pinned MediaPipe assets used by the app. The default hand tracker loads these relative to the Vite base URL; no third-party CDN is needed at runtime.",
+  "holisticModelAssetPath": "mediapipe/holistic_landmarker.task",
+  "note": "Self-hosted copies of the pinned MediaPipe assets used by the app. The hand tracker (letters) and holistic tracker (words) load these relative to the Vite base URL; no third-party CDN is needed at runtime.",
   "wasmFiles": {
     "wasm/vision_wasm_internal.js": {
       "source": "npm:@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_internal.js",
@@ -34,5 +35,12 @@
     "source": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
     "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
     "sizeBytes": 7819105
+  },
+  "holisticModelFile": {
+    "path": "holistic_landmarker.task",
+    "variant": "float16/1",
+    "source": "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task",
+    "sha256": "e2dab61191e2dcd0a15f943d8e3ed1dce13c82dfa597b9dd39f562975a50c3f8",
+    "sizeBytes": 13683609
   }
 }

@@ -1,0 +1,40 @@
+{
+ "words": [
+  "hello",
+  "thankyou",
+  "please",
+  "yes",
+  "no",
+  "where",
+  "who",
+  "why",
+  "wait",
+  "go",
+  "finish",
+  "now",
+  "later",
+  "tomorrow",
+  "yesterday",
+  "water",
+  "drink",
+  "sick",
+  "find",
+  "bye"
+ ],
+ "seq": 32,
+ "aspect": 0.75,
+ "pose_points": [
+  0,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16
+ ],
+ "features": 198,
+ "test_top1": 0.8964757919311523,
+ "test_top3": 0.9574155807495117,
+ "test_recordings": 1362,
+ "test_signers": 4
+}

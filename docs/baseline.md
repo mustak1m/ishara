@@ -1,11 +1,19 @@
 # Model-only baseline protocol
 
-The project rule is: **do not start J/Z, word signs, speech-to-sign or the
-avatar until T7 is complete and a baseline has been recorded on people outside
-the training data** (`AGENTS.md`, `docs/system-design.md`).
+The project rule is: **do not start J/Z, speech-to-sign or the avatar until
+T7 is complete and a baseline has been recorded on people outside the training
+data** (`AGENTS.md`, `docs/system-design.md`). The 20-word v1 model and the
+removal of test/teach were requested separately and do not replace a baseline.
 
 No baseline has been recorded yet. Nothing in this repository may claim an
-accuracy figure until real test-mode reports exist.
+accuracy figure until real model-only reports exist.
+
+> **Current build note:** the in-site **Check accuracy (test mode)** and
+> **Teach my hand** panels were removed at the user's request, along with
+> personal-sample storage. The UI steps below describe that retired feature and
+> cannot be run in the current app. Keep this protocol for a future standalone
+> evaluation harness; any replacement must still record who was tested, runs,
+> trials and split.
 
 ## What to measure
 

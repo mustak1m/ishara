@@ -81,22 +81,16 @@ export function fitCanvasToVideo(
  * canvas, so the canvas itself draws raw coordinates. The model still sees
  * unmirrored coordinates. Passing null (or an invalid hand) just clears.
  */
-export function drawHand(
+function drawSkeleton(
   ctx: CanvasRenderingContext2D,
-  landmarks: readonly Landmark[] | null,
+  landmarks: readonly Landmark[],
   width: number,
   height: number,
-  style: Partial<HandStyle> = {},
+  style: HandStyle,
 ): void {
-  if (!(width > 0) || !(height > 0)) return;
-  ctx.clearRect(0, 0, width, height);
-  if (!landmarks || landmarks.length !== HAND_POINT_COUNT) return;
-
-  const resolved: HandStyle = { ...DEFAULT_HAND_STYLE, ...style };
-
   ctx.save();
-  ctx.strokeStyle = resolved.lineColor;
-  ctx.lineWidth = resolved.lineWidth;
+  ctx.strokeStyle = style.lineColor;
+  ctx.lineWidth = style.lineWidth;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -116,14 +110,52 @@ export function drawHand(
   }
   ctx.stroke();
 
-  ctx.fillStyle = resolved.pointColor;
+  ctx.fillStyle = style.pointColor;
   for (const point of landmarks) {
     const x = point.x * width;
     const y = point.y * height;
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     ctx.beginPath();
-    ctx.arc(x, y, resolved.pointRadius, 0, Math.PI * 2);
+    ctx.arc(x, y, style.pointRadius, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
+}
+
+/**
+ * Draw one hand, clearing the canvas first (T4 behaviour).
+ */
+export function drawHand(
+  ctx: CanvasRenderingContext2D,
+  landmarks: readonly Landmark[] | null,
+  width: number,
+  height: number,
+  style: Partial<HandStyle> = {},
+): void {
+  if (!(width > 0) || !(height > 0)) return;
+  ctx.clearRect(0, 0, width, height);
+  if (!landmarks || landmarks.length !== HAND_POINT_COUNT) return;
+
+  const resolved: HandStyle = { ...DEFAULT_HAND_STYLE, ...style };
+  drawSkeleton(ctx, landmarks, width, height, resolved);
+}
+
+/**
+ * Clear the canvas and draw zero, one or two hands (used by the Holistic
+ * tracker for word signs).
+ */
+export function drawHands(
+  ctx: CanvasRenderingContext2D,
+  hands: readonly (readonly Landmark[] | null)[],
+  width: number,
+  height: number,
+  style: Partial<HandStyle> = {},
+): void {
+  if (!(width > 0) || !(height > 0)) return;
+  ctx.clearRect(0, 0, width, height);
+  const resolved: HandStyle = { ...DEFAULT_HAND_STYLE, ...style };
+  for (const landmarks of hands) {
+    if (!landmarks || landmarks.length !== HAND_POINT_COUNT) continue;
+    drawSkeleton(ctx, landmarks, width, height, resolved);
+  }
 }

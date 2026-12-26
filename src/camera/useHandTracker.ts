@@ -143,6 +143,11 @@ export type UseHandTrackerOptions = {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   /** Usually camera.isActive: the detection loop runs only while true. */
   enabled: boolean;
+  /**
+   * Start loading the MediaPipe task immediately (default true). The Holistic
+   * word tracker passes false until Words mode is selected.
+   */
+  load?: boolean;
   assets?: Partial<HandTrackerAssets>;
   /** Called after each processed video frame with the unmirrored landmarks. */
   onFrame?: (frame: HandFrame) => void;
@@ -169,6 +174,7 @@ export function useHandTracker({
   videoRef,
   canvasRef,
   enabled,
+  load = true,
   assets,
   onFrame,
 }: UseHandTrackerOptions): UseHandTrackerResult {
@@ -184,16 +190,20 @@ export function useHandTracker({
   const onFrameRef = useRef(onFrame);
   // Kept across loop restarts so MediaPipe always sees increasing timestamps.
   const lastTimestampRef = useRef(0);
+  const loadedKeyRef = useRef<string | null>(null);
+  const inFlightKeyRef = useRef<string | null>(null);
 
   const wasmBasePath = assets?.wasmBasePath;
   const modelAssetPath = assets?.modelAssetPath;
+  const assetKey = `${wasmBasePath ?? ''}\n${modelAssetPath ?? ''}`;
 
   useEffect(() => {
     onFrameRef.current = onFrame;
   }, [onFrame]);
 
-  const load = useCallback(() => {
+  const loadTracker = useCallback(() => {
     const attempt = ++loadAttemptRef.current;
+    inFlightKeyRef.current = assetKey;
     statusRef.current = 'loading';
     if (mountedRef.current) {
       setStatus('loading');
@@ -205,6 +215,8 @@ export function useHandTracker({
         if (!mountedRef.current || attempt !== loadAttemptRef.current) return;
         landmarkerRef.current = landmarker;
         statusRef.current = 'ready';
+        loadedKeyRef.current = assetKey;
+        inFlightKeyRef.current = null;
         setStatus('ready');
         setError(null);
       })
@@ -212,10 +224,12 @@ export function useHandTracker({
         if (!mountedRef.current || attempt !== loadAttemptRef.current) return;
         landmarkerRef.current = null;
         statusRef.current = 'error';
+        loadedKeyRef.current = null;
+        inFlightKeyRef.current = null;
         setStatus('error');
         setError(describeHandTrackerError(cause, 'load'));
       });
-  }, [wasmBasePath, modelAssetPath]);
+  }, [wasmBasePath, modelAssetPath, assetKey]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -225,14 +239,18 @@ export function useHandTracker({
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!load) return;
+    if (statusRef.current === 'ready' && loadedKeyRef.current === assetKey) return;
+    if (inFlightKeyRef.current === assetKey) return;
+    loadTracker();
+  }, [load, assetKey, loadTracker]);
 
   const retry = useCallback(() => {
     if (statusRef.current === 'loading') return;
     landmarkerRef.current = null;
-    load();
-  }, [load]);
+    loadedKeyRef.current = null;
+    loadTracker();
+  }, [loadTracker]);
 
   useEffect(() => {
     if (!enabled || status !== 'ready') return;

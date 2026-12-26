@@ -90,12 +90,6 @@ body {
   margin-top: 0.35rem;
 }
 
-.camera-help {
-  margin: 0 0 0.9rem;
-  color: var(--muted);
-  font-size: 0.92rem;
-}
-
 .camera-stage {
   position: relative;
   min-height: 12rem;
@@ -138,6 +132,30 @@ body {
   text-align: center;
 }
 
+.mode-switch {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.85rem;
+}
+
+.mode-switch button {
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.mode-switch button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel);
+  font-weight: 600;
+}
+
 .camera-controls,
 .text-controls {
   display: flex;
@@ -147,9 +165,7 @@ body {
 }
 
 .camera-controls button,
-.text-controls button,
-.teach-controls button,
-.teach-controls select {
+.text-controls button {
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--border);
   border-radius: 0.45rem;
@@ -161,9 +177,7 @@ body {
 }
 
 .camera-controls button:disabled,
-.text-controls button:disabled,
-.teach-controls button:disabled,
-.teach-controls select:disabled {
+.text-controls button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -228,72 +242,59 @@ body {
 }
 
 .decoder-text:empty::before {
-  content: 'Fingerspelled text appears here.';
+  content: 'Text appears here.';
   color: var(--muted);
   font-size: 1rem;
   font-weight: 400;
 }
 
-.mode-panel {
-  margin-top: 1.5rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
+.word-panel {
+  margin-top: 1rem;
 }
 
-.mode-panel h3 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-}
-
-.mode-help,
-.mode-hint {
-  margin: 0.45rem 0 0;
+.word-hint {
+  margin: 0;
   color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.mode-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
   font-size: 0.95rem;
 }
 
-.mode-check input {
-  margin-top: 0.25rem;
-}
-
-.teach-controls {
+.word-candidates {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-
-.teach-controls label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.95rem;
-}
-
-.test-run,
-.test-result,
-.teach-run {
-  margin-top: 0.75rem;
-}
-
-.test-prompt {
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-candidates button {
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.45rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
   font-size: 1.05rem;
-  font-weight: 600;
+  cursor: pointer;
 }
 
-.test-result > p:first-child {
-  margin: 0;
-  font-weight: 600;
+.word-confidence {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.word-vocabulary {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.word-vocabulary summary {
+  cursor: pointer;
+}
+
+.word-vocabulary p {
+  margin: 0.35rem 0 0;
 }
 
 .shell__footer {

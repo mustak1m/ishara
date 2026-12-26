@@ -9,6 +9,11 @@ import {
   HAND_TRACKER_MODEL_PATH,
   HAND_TRACKER_WASM_PATH,
 } from '../src/camera/useHandTracker';
+import {
+  DEFAULT_HOLISTIC_TRACKER_ASSETS,
+  HOLISTIC_TRACKER_MODEL_PATH,
+  HOLISTIC_TRACKER_WASM_PATH,
+} from '../src/camera/useHolisticTracker';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MEDIAPIPE = 'public/mediapipe';
@@ -20,8 +25,10 @@ type MediapipeManifest = {
   version: string;
   wasmBasePath: string;
   modelAssetPath: string;
+  holisticModelAssetPath: string;
   wasmFiles: Record<string, ArtifactEntry>;
   modelFile: ArtifactEntry & { path: string; variant: string };
+  holisticModelFile: ArtifactEntry & { path: string; variant: string };
 };
 
 const readBytes = (relativePath: string) => readFileSync(resolve(ROOT, relativePath));
@@ -53,6 +60,10 @@ describe('self-hosted MediaPipe assets (T7)', () => {
     expect(manifest.modelFile.source).toContain(
       'mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
     );
+    expect(manifest.holisticModelFile.variant).toBe('float16/1');
+    expect(manifest.holisticModelFile.source).toContain(
+      'mediapipe-models/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task',
+    );
     for (const entry of Object.values(manifest.wasmFiles)) {
       expect(entry.source).toContain('@mediapipe/tasks-vision@0.10.14/wasm/');
     }
@@ -61,23 +72,35 @@ describe('self-hosted MediaPipe assets (T7)', () => {
   it('loads self-hosted files relative to the Vite base URL, not a CDN', () => {
     expect(HAND_TRACKER_WASM_PATH).toBe(manifest.wasmBasePath);
     expect(HAND_TRACKER_MODEL_PATH).toBe(manifest.modelAssetPath);
+    expect(HOLISTIC_TRACKER_WASM_PATH).toBe(manifest.wasmBasePath);
+    expect(HOLISTIC_TRACKER_MODEL_PATH).toBe(manifest.holisticModelAssetPath);
 
     const rootWasm = resolveAssetUrl(HAND_TRACKER_WASM_PATH, '/');
     const rootModel = resolveAssetUrl(HAND_TRACKER_MODEL_PATH, '/');
+    const rootHolistic = resolveAssetUrl(HOLISTIC_TRACKER_MODEL_PATH, '/');
     expect(DEFAULT_HAND_TRACKER_ASSETS).toEqual({
       wasmBasePath: rootWasm,
       modelAssetPath: rootModel,
     });
+    expect(DEFAULT_HOLISTIC_TRACKER_ASSETS).toEqual({
+      wasmBasePath: rootWasm,
+      modelAssetPath: rootHolistic,
+    });
     expect(rootWasm).toBe('/mediapipe/wasm');
     expect(rootModel).toBe('/mediapipe/hand_landmarker.task');
+    expect(rootHolistic).toBe('/mediapipe/holistic_landmarker.task');
     expect(resolveAssetUrl(HAND_TRACKER_WASM_PATH, '/Ishara/')).toBe(
       '/Ishara/mediapipe/wasm',
     );
     expect(resolveAssetUrl(HAND_TRACKER_MODEL_PATH, '/Ishara')).toBe(
       '/Ishara/mediapipe/hand_landmarker.task',
     );
+    expect(resolveAssetUrl(HOLISTIC_TRACKER_MODEL_PATH, '/Ishara')).toBe(
+      '/Ishara/mediapipe/holistic_landmarker.task',
+    );
     expect(DEFAULT_HAND_TRACKER_ASSETS.wasmBasePath).not.toMatch(/^https?:/);
     expect(DEFAULT_HAND_TRACKER_ASSETS.modelAssetPath).not.toMatch(/^https?:/);
+    expect(DEFAULT_HOLISTIC_TRACKER_ASSETS.modelAssetPath).not.toMatch(/^https?:/);
   });
 
   it('every shipped file matches the manifest hash and size', () => {
@@ -98,14 +121,19 @@ describe('self-hosted MediaPipe assets (T7)', () => {
     const modelPath = `${MEDIAPIPE}/${manifest.modelFile.path}`;
     expect(sha256(modelPath)).toBe(manifest.modelFile.sha256);
     expect(readBytes(modelPath).length).toBe(manifest.modelFile.sizeBytes);
+
+    const holisticPath = `${MEDIAPIPE}/${manifest.holisticModelFile.path}`;
+    expect(sha256(holisticPath)).toBe(manifest.holisticModelFile.sha256);
+    expect(readBytes(holisticPath).length).toBe(manifest.holisticModelFile.sizeBytes);
   });
 
-  it('contains exactly the manifest, wasm files and model file (no .gitkeep or stray files)', () => {
+  it('contains exactly the manifest, wasm files and model files (no .gitkeep or stray files)', () => {
     const shipped = listFiles(MEDIAPIPE)
       .map((file) => file.replace(`${MEDIAPIPE}/`, ''))
       .sort();
     const expected = [
       'hand_landmarker.task',
+      'holistic_landmarker.task',
       'manifest.json',
       'wasm/vision_wasm_internal.js',
       'wasm/vision_wasm_internal.wasm',

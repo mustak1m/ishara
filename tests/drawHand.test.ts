@@ -3,6 +3,7 @@ import {
   clearCanvas,
   DEFAULT_HAND_STYLE,
   drawHand,
+  drawHands,
   fitCanvasToVideo,
   HAND_CONNECTIONS,
 } from '../src/camera/drawHand';
@@ -105,6 +106,24 @@ describe('drawHand', () => {
     const zero = fakeContext();
     drawHand(zero.ctx, makeHand(), 0, 480);
     expect(zero.calls).toHaveLength(0);
+  });
+
+  it('drawHands clears once and draws both visible hands', () => {
+    const { ctx, calls } = fakeContext();
+
+    drawHands(ctx, [makeHand(), null, makeHand()], 640, 480);
+
+    expect(callsOf(calls, 'clearRect')).toHaveLength(1);
+    expect(callsOf(calls, 'stroke')).toHaveLength(2);
+    expect(callsOf(calls, 'arc')).toHaveLength(42);
+    expect(callsOf(calls, 'save')).toHaveLength(2);
+    expect(callsOf(calls, 'restore')).toHaveLength(2);
+  });
+
+  it('drawHands only clears when no complete hand is present', () => {
+    const { ctx, calls } = fakeContext();
+    drawHands(ctx, [null, makeHand().slice(0, 5)], 640, 480);
+    expect(calls.map((call) => call.method)).toEqual(['clearRect']);
   });
 
   it('skips non-finite landmark coordinates instead of drawing them', () => {

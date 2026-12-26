@@ -13,8 +13,11 @@ const BUILD_PRECACHE = __ISHARA_PRECACHE__;
 const STATIC_PRECACHE = [
   'models/letters/v1/model.json',
   'models/letters/v1/manifest.json',
+  'models/words/v1/model.json',
+  'models/words/v1/weights.bin',
   'mediapipe/manifest.json',
   'mediapipe/hand_landmarker.task',
+  'mediapipe/holistic_landmarker.task',
   'mediapipe/wasm/vision_wasm_internal.js',
   'mediapipe/wasm/vision_wasm_internal.wasm',
   'mediapipe/wasm/vision_wasm_nosimd_internal.js',
