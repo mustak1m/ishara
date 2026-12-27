@@ -185,6 +185,21 @@ describe('J/Z', () => {
     expect(letters).toEqual(['Z']);
   });
 
+  it('does not turn a brief J/Z-shaped transition into a letter', () => {
+    const capturer = createJZCapturer();
+    const letters: string[] = [];
+    const start = J[0]!;
+    const frames: Path = [...J, ...Array(25).fill(J[J.length - 1])];
+    frames.forEach(([x, y], i) => {
+      // Only the first two frames look like a pinky; the rest is another hand.
+      const fingers = i < 2 ? [20] : [8, 12, 16, 20];
+      const landmarks = hand(fingers, (x - start[0]) * 0.2, (y - start[1]) * 0.2);
+      const result = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+      if (result.letter !== null) letters.push(result.letter);
+    });
+    expect(letters).toEqual([]);
+  });
+
   it('ignores a still hand and tiny movements', () => {
     expect(perform(8, Z, 0)).toEqual([]);
     expect(perform(8, Z, 0.03)).toEqual([]);

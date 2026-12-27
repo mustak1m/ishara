@@ -16,14 +16,15 @@ export type Path = Point[];
 export type JZLetter = 'J' | 'Z';
 
 /** Tuning values. Distances are in hand sizes (wrist to middle knuckle). */
-const STRAIGHT = 0.72; // target finger may be slightly curved in camera tracking
-const OTHER_STRAIGHT = 0.9; // reject another finger only when clearly extended
+const STRAIGHT = 0.78; // target finger may be slightly curved in camera tracking
+const OTHER_STRAIGHT = 0.88; // reject another finger only when clearly extended
 const MOVE_DISTANCE = 0.15;
 const MOVE_WINDOW_MS = 250;
 const REST_MS = 350;
 const HISTORY_MS = 5000;
 const GAP_MS = 350; // tolerated handshape dropout while still or after a stroke
-const MOVING_GAP_MS = 1200; // tolerated dropout in the middle of a stroke
+const MOVING_GAP_MS = 1200; // tolerated dropout in the middle of a confirmed stroke
+const MIN_SHAPE_FRAMES = 5; // ignore brief J/Z lookalikes while changing letters
 const THUMB_OUT = 1.6; // thumb tip to pinky knuckle, above this the thumb is out
 const J_DROP = 0.6;
 const J_SWEEP = 0.3;
@@ -175,6 +176,7 @@ export function createJZCapturer() {
   let history: Sample[] = [];
   let lastMove = -Infinity;
   let lastShape = 0;
+  let shapeFrames = 0;
   let handSize = 0;
   let latched = false;
 
@@ -182,11 +184,19 @@ export function createJZCapturer() {
     shape = null;
     history = [];
     lastMove = -Infinity;
+    shapeFrames = 0;
     latched = false;
   };
 
   const match = (): JZLetter | null => {
-    if (shape === null || latched || lastMove === -Infinity) return null;
+    if (
+      shape === null ||
+      latched ||
+      shapeFrames < MIN_SHAPE_FRAMES ||
+      lastMove === -Infinity
+    ) {
+      return null;
+    }
     const path = history.map((s) => s.point);
     const found = shape === 'J' ? isJStroke(path, handSize) : isZStroke(path, handSize);
     return found ? shape : null;
@@ -194,11 +204,12 @@ export function createJZCapturer() {
 
   const step = ({ nowMs, landmarks, aspect }: JZInput): JZResult => {
     const seen = landmarks === null ? null : jzHandshape(landmarks, aspect);
-    // While tracing a stroke, tolerate handshape flicker; once the hand rests
-    // or the letter was already emitted, release quickly so the next letter
-    // is not blocked for over a second.
+    // While tracing a confirmed stroke, tolerate handshape flicker; for a
+    // fresh or already emitted shape release quickly so brief transition
+    // lookalikes cannot capture a letter and nothing blocks for over a second.
     const resting = nowMs - lastMove >= REST_MS;
-    const tolerated = latched || resting ? GAP_MS : MOVING_GAP_MS;
+    const confirmed = shapeFrames >= MIN_SHAPE_FRAMES;
+    const tolerated = latched || resting || !confirmed ? GAP_MS : MOVING_GAP_MS;
 
     if (shape !== null && seen !== shape && nowMs - lastShape > tolerated) {
       const letter = match();
@@ -208,8 +219,12 @@ export function createJZCapturer() {
     if (shape === null) {
       if (seen === null) return { letter: null, busy: false, following: false, hint: 'no J/Z shape' };
       shape = seen;
+      shapeFrames = 0;
     }
-    if (seen === shape) lastShape = nowMs;
+    if (seen === shape) {
+      lastShape = nowMs;
+      shapeFrames += 1;
+    }
     if (latched) return { letter: null, busy: true, following: true, hint: `${shape} detected` };
 
     if (landmarks !== null) {

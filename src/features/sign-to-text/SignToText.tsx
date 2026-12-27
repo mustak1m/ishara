@@ -109,13 +109,10 @@ export default function SignToText() {
   const wordSessionRef = useRef(0);
   const [jzRef] = useState(() => ({ current: createJZCapturer() }));
   const [motionRef] = useState(() => ({ current: createLetterMotionGate() }));
-  /** Text as it was when the current J/Z handshape first appeared. */
-  const textBeforeShapeRef = useRef<string | null>(null);
 
   const resetJZ = useCallback(() => {
     jzRef.current.reset();
     motionRef.current.reset();
-    textBeforeShapeRef.current = null;
   }, [jzRef, motionRef]);
 
   useEffect(() => {
@@ -171,16 +168,15 @@ export default function SignToText() {
         landmarks: frame.landmarks,
         aspect,
       });
-      if (jz.following) textBeforeShapeRef.current ??= decoderRef.current.text;
-
       if (jz.letter !== null) {
-        // Replace any static letter (such as I or D) added before the movement.
-        const before = textBeforeShapeRef.current ?? decoderRef.current.text;
-        decoderRef.current = { ...decoderRef.current, text: `${before}${jz.letter}` };
+        // Never rewrite earlier text: always add J/Z after whatever is there.
+        decoderRef.current = {
+          ...decoderRef.current,
+          text: `${decoderRef.current.text}${jz.letter}`,
+        };
         setNotice(`Added ${jz.letter}`);
         speech.speak(jz.letter);
       }
-      if (!jz.following) textBeforeShapeRef.current = null;
 
       // No static letters while a matched J/Z is still held; during a stroke
       // the motion gate below blocks static letters instead.
@@ -222,6 +218,9 @@ export default function SignToText() {
           result.accepted === ' ' ? 'Added space' : `Added ${result.accepted}`,
         );
         if (result.accepted !== ' ') {
+          // A static letter ends any partial J/Z handshape so movement into
+          // the next letter cannot be combined into a motion letter.
+          jzRef.current.reset();
           speech.speak(result.accepted);
         }
       }
