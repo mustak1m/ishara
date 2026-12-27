@@ -100,6 +100,15 @@ describe('J/Z', () => {
       trace([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]),
     ];
     for (const path of others) expect(isZStroke(path, 0.5)).toBe(false);
+    // A straight swipe back and forth is not a Z even when the hand is tilted.
+    const swipe = trace([[0, 0], [1, 0], [0, 0], [1, 0]]);
+    for (const degrees of [15, 30, 45]) {
+      const radians = (degrees * Math.PI) / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      const tilted = swipe.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos] as [number, number]);
+      expect(isZStroke(tilted, 0.5)).toBe(false);
+    }
     for (const path of others.slice(0, 1)) expect(isJStroke(path, 0.5)).toBe(false);
     // Down and back up in place is not a J: it needs the sideways hook.
     expect(isJStroke(trace([[0, 0], [0, 1], [0, 0]]), 0.5)).toBe(false);
@@ -134,7 +143,7 @@ describe('J/Z', () => {
 
   it('still detects a stroke after the Z/J shape was held still', () => {
     // Holding the base shape (D or I) first must not lock out the moving
-    // letter; the stroke replaces the static letter at the screen layer.
+    // letter; the moving letter is appended after any static letter.
     const capturer = createJZCapturer();
     const letters: string[] = [];
     const frames: Path = [...Array(45).fill(Z[0]), ...Z, ...Array(25).fill(Z[Z.length - 1])];
@@ -183,6 +192,51 @@ describe('J/Z', () => {
       if (result.letter !== null) letters.push(result.letter);
     });
     expect(letters).toEqual(['Z']);
+  });
+
+  it('detects a tilted, jittery or briefly flickering Z', () => {
+    const rotate = (path: Path, degrees: number): Path => {
+      const radians = (degrees * Math.PI) / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      return path.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos]);
+    };
+    const detect = (path: Path, noise: number, flicker: boolean): string[] => {
+      const capturer = createJZCapturer();
+      const start = path[0]!;
+      const last = path[path.length - 1]!;
+      const frames: Path = [...Array(15).fill(start), ...path, ...Array(25).fill(last)];
+      const letters: string[] = [];
+      frames.forEach(([x, y], i) => {
+        const nx = noise * Math.sin(i * 2.3);
+        const ny = noise * Math.cos(i * 1.7);
+        const fingers = flicker && i % 7 === 3 ? [8, 20] : [8];
+        const landmarks = hand(
+          fingers,
+          (x - start[0] + nx) * 0.1,
+          (y - start[1] + ny) * 0.1,
+        );
+        const result = capturer.step({ nowMs: i * 33, landmarks, aspect: 4 / 3 });
+        if (result.letter !== null) letters.push(result.letter);
+      });
+      return letters;
+    };
+    expect(detect(rotate(Z, 45), 0, false)).toEqual(['Z']);
+    expect(detect(rotate(Z, 90), 0, false)).toEqual(['Z']);
+    expect(detect(Z, 0.08, false)).toEqual(['Z']);
+    expect(detect(Z, 0, true)).toEqual(['Z']);
+  });
+
+  it('reports tracing only while a J/Z-shaped fingertip moves', () => {
+    const capturer = createJZCapturer();
+    let result = capturer.step({ nowMs: 0, landmarks: hand([8]), aspect: 1 });
+    expect(result.following).toBe(true);
+    expect(result.tracing).toBe(false);
+    result = capturer.step({ nowMs: 33, landmarks: hand([8], 0.03, 0), aspect: 1 });
+    expect(result.tracing).toBe(true);
+    result = capturer.step({ nowMs: 500, landmarks: hand([8], 0.03, 0), aspect: 1 });
+    expect(result.following).toBe(true);
+    expect(result.tracing).toBe(false);
   });
 
   it('does not turn a brief J/Z-shaped transition into a letter', () => {

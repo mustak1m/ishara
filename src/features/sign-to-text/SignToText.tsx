@@ -192,8 +192,11 @@ export default function SignToText() {
       }
 
       // Moving/spread hands must not lock a static letter. Skip the MLP too,
-      // and reset only the hold (never the text or no-hand spacing).
-      const moving = frame.landmarks !== null && motion.moving;
+      // and reset only the hold (never the text or no-hand spacing). A J/Z
+      // shape being traced counts as moving even when only the finger moves,
+      // so a static D/I cannot be accepted mid-stroke and cancel the Z/J.
+      const moving =
+        frame.landmarks !== null && (motion.moving || jz.tracing);
       const rejected =
         frame.landmarks !== null && isOpenSpreadHand(frame.landmarks, aspect);
       let probs: number[] | null = null;

@@ -5,8 +5,8 @@
  * other fingers are clearly curled, the fingertip path of the last few
  * seconds is kept. When the tip rests, or the hand leaves, the path is checked:
  *   J: a downward stroke followed by an upward sideways hook.
- *   Z: three sideways legs that alternate, the middle one going down.
- * Extra movement before the letter does not matter, and either mirroring works.
+ *   Z: three alternating legs, the middle one going down.
+ * Extra movement before the letter does not matter, any tilt or mirroring works.
  */
 import type { Landmark } from './types';
 import { fingerStraightness, isThumbOut, landmarkDistance } from './handShape';
@@ -33,6 +33,7 @@ const J_HOOK_SWEEP = 0.1;
 const J_SLOPE = 0.6; // the downward stroke is mostly vertical, not a diagonal
 const Z_LEG = 0.25;
 const Z_FALL = 0.15;
+const MATCH_INTERVAL_MS = 100; // avoid re-scanning a held path on every video frame
 
 const TIP: Record<JZLetter, number> = { J: 20, Z: 8 };
 
@@ -107,12 +108,65 @@ export function isJStroke(path: Path, handSize: number): boolean {
   return rise >= handSize * J_HOOK && hookSweep >= handSize * J_HOOK_SWEEP;
 }
 
-/** Looks for a zigzag from any starting point, so movement before the Z is ignored. */
+/**
+ * Looks for a Z-shaped zigzag from any starting point, so movement before the
+ * Z is ignored. Tries several rotations so a tilted or sideways hand still
+ * counts; either mirroring works.
+ */
 export function isZStroke(path: Path, handSize: number): boolean {
-  for (let start = 0; start <= path.length - 4; start++) {
-    if (hasZigzag(path, start, handSize)) return true;
+  if (!(handSize > 1e-6) || path.length < 4) return false;
+  const smoothed = smoothPath(smoothPath(path));
+
+  const leg = handSize * Z_LEG;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of smoothed) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  // A static or tiny motion cannot contain a Z stroke; skip the angle loop.
+  if (Math.max(maxX - minX, maxY - minY) < leg * 1.2) return false;
+
+  // Upright is by far the common case, so test it first.
+  for (const degrees of [0, -15, 15, -30, 30, -45, 45, -60, 60, -75, 75, -90, 90]) {
+    let projected: Path = smoothed;
+    if (degrees !== 0) {
+      const radians = (degrees * Math.PI) / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      projected = smoothed.map(([x, y]) => [x * cos + y * sin, -x * sin + y * cos]);
+    }
+    for (let start = 0; start <= projected.length - 4; start++) {
+      if (hasZigzag(projected, start, handSize)) return true;
+    }
   }
   return false;
+}
+
+/** Weighted 5-point moving average to steady the fingertip path against jitter. */
+function smoothPath(path: Path): Path {
+  if (path.length < 5) return path;
+  const weights = [1, 2, 3, 2, 1];
+  const smoothed: Path = new Array<Point>(path.length);
+  for (let i = 0; i < path.length; i++) {
+    let x = 0;
+    let y = 0;
+    let weightSum = 0;
+    for (let k = -2; k <= 2; k++) {
+      const index = Math.min(path.length - 1, Math.max(0, i + k));
+      const weight = weights[k + 2]!;
+      const point = path[index]!;
+      x += point[0] * weight;
+      y += point[1] * weight;
+      weightSum += weight;
+    }
+    smoothed[i] = [x / weightSum, y / weightSum];
+  }
+  return smoothed;
 }
 
 /** Split the path where it turns back sideways, then look for a zigzag. */
@@ -145,13 +199,24 @@ function hasZigzag(path: Path, start: number, handSize: number): boolean {
     const firstLeg = legs[i - 1];
     const lastLeg = legs[i + 1];
     if (firstLeg === undefined || lastLeg === undefined) return false;
+    // Rotations are tested above, so the top and bottom legs of a real Z can
+    // be required to be fairly level, and the middle leg must cross them at a
+    // clear angle. A straight back-and-forth swipe (all legs collinear) is
+    // rejected even when it is tilted in the air.
     const flat = (l: { dx: number; dy: number }) =>
-      Math.abs(l.dx) >= leg && Math.abs(l.dy) < Math.abs(l.dx) * 1.8;
+      Math.abs(l.dx) >= leg && Math.abs(l.dy) <= Math.abs(l.dx) * 0.8;
+    const crossing = (a: { dx: number; dy: number }) => {
+      const cross = Math.abs(a.dx * middle.dy - a.dy * middle.dx);
+      const lengths = Math.hypot(a.dx, a.dy) * Math.hypot(middle.dx, middle.dy);
+      return lengths > 0 && cross / lengths >= 0.2;
+    };
     return (
       flat(firstLeg) &&
       flat(lastLeg) &&
       Math.abs(middle.dx) >= leg &&
-      middle.dy >= handSize * Z_FALL
+      middle.dy >= handSize * Z_FALL &&
+      crossing(firstLeg) &&
+      crossing(lastLeg)
     );
   });
 }
@@ -165,6 +230,8 @@ export type JZResult = {
   busy: boolean;
   /** True while a J or Z handshape is being followed. */
   following: boolean;
+  /** True while the fingertip of a J/Z handshape is moving. */
+  tracing: boolean;
   /** Short status for the screen. */
   hint: string;
 };
@@ -179,6 +246,8 @@ export function createJZCapturer() {
   let shapeFrames = 0;
   let handSize = 0;
   let latched = false;
+  let smoothedTip: Point | null = null;
+  let lastMatchCheck = -Infinity;
 
   const reset = () => {
     shape = null;
@@ -186,6 +255,8 @@ export function createJZCapturer() {
     lastMove = -Infinity;
     shapeFrames = 0;
     latched = false;
+    smoothedTip = null;
+    lastMatchCheck = -Infinity;
   };
 
   const match = (): JZLetter | null => {
@@ -214,10 +285,18 @@ export function createJZCapturer() {
     if (shape !== null && seen !== shape && nowMs - lastShape > tolerated) {
       const letter = match();
       reset();
-      return { letter, busy: false, following: false, hint: letter ? `${letter} detected` : 'no J/Z shape' };
+      return {
+        letter,
+        busy: false,
+        following: false,
+        tracing: false,
+        hint: letter ? `${letter} detected` : 'no J/Z shape',
+      };
     }
     if (shape === null) {
-      if (seen === null) return { letter: null, busy: false, following: false, hint: 'no J/Z shape' };
+      if (seen === null) {
+        return { letter: null, busy: false, following: false, tracing: false, hint: 'no J/Z shape' };
+      }
       shape = seen;
       shapeFrames = 0;
     }
@@ -225,12 +304,21 @@ export function createJZCapturer() {
       lastShape = nowMs;
       shapeFrames += 1;
     }
-    if (latched) return { letter: null, busy: true, following: true, hint: `${shape} detected` };
+    if (latched) {
+      return { letter: null, busy: true, following: true, tracing: false, hint: `${shape} detected` };
+    }
 
     if (landmarks !== null) {
       handSize = landmarkDistance(landmarks[0]!, landmarks[9]!, aspect);
       const tip = landmarks[TIP[shape]]!;
-      const point: Point = [tip.x * aspect, tip.y];
+      const raw: Point = [tip.x * aspect, tip.y];
+      // Light smoothing at capture steadies jitter for both rest detection
+      // and the stroke path, so a trembling hand can still finish a Z/J.
+      const point: Point =
+        smoothedTip === null
+          ? raw
+          : [smoothedTip[0] * 0.5 + raw[0] * 0.5, smoothedTip[1] * 0.5 + raw[1] * 0.5];
+      smoothedTip = point;
       while (history.length > 0 && nowMs - history[0]!.ms > HISTORY_MS) {
         history.shift();
       }
@@ -247,11 +335,15 @@ export function createJZCapturer() {
       }
     }
 
-    if (nowMs - lastMove >= REST_MS) {
+    if (
+      nowMs - lastMove >= REST_MS &&
+      nowMs - lastMatchCheck >= MATCH_INTERVAL_MS
+    ) {
+      lastMatchCheck = nowMs;
       const letter = match();
       if (letter !== null) {
         latched = true;
-        return { letter, busy: true, following: true, hint: `${letter} detected` };
+        return { letter, busy: true, following: true, tracing: false, hint: `${letter} detected` };
       }
     }
     const tracing = nowMs - lastMove < REST_MS;
@@ -259,6 +351,7 @@ export function createJZCapturer() {
       letter: null,
       busy: false,
       following: true,
+      tracing,
       hint: `${shape} shape: ${tracing ? 'moving' : 'still'}`,
     };
   };
