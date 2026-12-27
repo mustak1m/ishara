@@ -64,8 +64,12 @@ describe('J/Z', () => {
     l[4] = { x: l[17]!.x - 0.18, y: l[17]!.y, z: 0 };
     expect(jzHandshape(l, 1)).toBeNull();
     const halfCurledMiddle = hand([8]);
-    halfCurledMiddle[12]!.y = 0.6 - 0.17;
+    halfCurledMiddle[12]!.y = 0.3;
     expect(jzHandshape(halfCurledMiddle, 1)).toBeNull();
+    // A finger that is still clearly folded in (not fully tucked) is fine.
+    const foldedPinky = hand([8]);
+    foldedPinky[20]!.y = 0.426;
+    expect(jzHandshape(foldedPinky, 1)).toBe('Z');
   });
 
   it('matches both strokes in either mirroring, after extra movement', () => {
@@ -124,6 +128,26 @@ describe('J/Z', () => {
       if (i === 27) capturer.commit(); // "I" typed
     });
     expect(letters).toEqual([]);
+  });
+
+  it('keeps checking a Z while the last leg arrives slowly', () => {
+    const capturer = createJZCapturer();
+    const letters: string[] = [];
+    const fast = Z.slice(0, 25);
+    const a = Z[24]!;
+    const b = Z[29]!;
+    const slow: Path = Array.from({ length: 60 }, (_, k) => {
+      const t = (k + 1) / 60;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    });
+    const start = fast[0]!;
+    const frames: Path = [...Array(15).fill(start), ...fast, ...slow, ...Array(25).fill(b)];
+    frames.forEach(([x, y], i) => {
+      const landmarks = hand([8], (x - start[0]) * 0.2, (y - start[1]) * 0.2);
+      const result = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+      if (result.letter !== null) letters.push(result.letter);
+    });
+    expect(letters).toEqual(['Z']);
   });
 
   it('ignores a still hand and tiny movements', () => {

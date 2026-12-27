@@ -9,6 +9,7 @@
  * Extra movement before the letter does not matter, and either mirroring works.
  */
 import type { Landmark } from './types';
+import { fingerStraightness, isThumbOut, landmarkDistance } from './handShape';
 
 export type Point = [x: number, y: number];
 export type Path = Point[];
@@ -16,7 +17,7 @@ export type JZLetter = 'J' | 'Z';
 
 /** Tuning values. Distances are in hand sizes (wrist to middle knuckle). */
 const STRAIGHT = 0.85; // knuckle-to-tip distance / finger length
-const CURLED = 0.6; // below this a non-target finger is clearly folded in
+const CURLED = 0.72; // above this a non-target finger is not clearly folded in
 const MOVE_DISTANCE = 0.2;
 const MOVE_WINDOW_MS = 250;
 const REST_MS = 350;
@@ -24,27 +25,16 @@ const BUSY_MS = 1200; // no static letters this long after movement
 const HISTORY_MS = 5000;
 const GAP_MS = 350; // tolerated handshape dropout while still
 const MOVING_GAP_MS = 1200; // tolerated dropout in the middle of a stroke
-const THUMB_OUT = 1.35; // thumb tip to pinky knuckle, above this the thumb is out
+const THUMB_OUT = 1.6; // thumb tip to pinky knuckle, above this the thumb is out
 const J_DROP = 0.6;
 const J_SWEEP = 0.3;
-const J_HOOK = 0.15; // must curl back up after the bottom of the J
-const J_HOOK_SWEEP = 0.15;
+const J_HOOK = 0.1; // must curl back up after the bottom of the J
+const J_HOOK_SWEEP = 0.1;
 const J_SLOPE = 0.6; // the downward stroke is mostly vertical, not a diagonal
 const Z_LEG = 0.4;
 const Z_FALL = 0.3;
 
 const TIP: Record<JZLetter, number> = { J: 20, Z: 8 };
-
-function distance(a: Landmark, b: Landmark, aspect: number): number {
-  return Math.hypot((a.x - b.x) * aspect, a.y - b.y, (a.z - b.z) * aspect);
-}
-
-/** Straightness works whichever way the finger points, including at the camera. */
-function fingerStraightness(hand: readonly Landmark[], tip: number, aspect: number): number {
-  const bone = (i: number) => distance(hand[i]!, hand[i + 1]!, aspect);
-  const length = bone(tip - 3) + bone(tip - 2) + bone(tip - 1);
-  return length > 0 ? distance(hand[tip - 3]!, hand[tip]!, aspect) / length : 0;
-}
 
 /** Which motion letter this handshape can start. */
 export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter | null {
@@ -57,10 +47,7 @@ export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter
   const curled = (value: number) => value < CURLED;
 
   // Y (pinky + thumb) and L (index + thumb) have the thumb stuck out.
-  const palmSize = distance(hand[0]!, hand[9]!, aspect);
-  const thumbOut =
-    palmSize > 0 &&
-    distance(hand[4]!, hand[17]!, aspect) > palmSize * THUMB_OUT;
+  const thumbOut = isThumbOut(hand, aspect, THUMB_OUT);
 
   // Only a clear single-finger shape is a J/Z base. Half-curled fingers and
   // open/spread hands stay with the static letter model instead of starting
@@ -201,8 +188,6 @@ export function createJZCapturer() {
   let latched = false;
   /** A static letter was typed with this handshape, so J/Z must not replace it. */
   let committed = false;
-  /** Movement timestamp already checked while resting (avoids re-running the matcher). */
-  let checkedMove = -Infinity;
 
   const reset = () => {
     shape = null;
@@ -210,13 +195,10 @@ export function createJZCapturer() {
     lastMove = -Infinity;
     latched = false;
     committed = false;
-    checkedMove = -Infinity;
   };
 
   const match = (): JZLetter | null => {
     if (shape === null || latched || committed || lastMove === -Infinity) return null;
-    if (lastMove === checkedMove) return null;
-    checkedMove = lastMove;
     const path = history.map((s) => s.point);
     const found = shape === 'J' ? isJStroke(path, handSize) : isZStroke(path, handSize);
     return found ? shape : null;
@@ -239,7 +221,7 @@ export function createJZCapturer() {
     if (latched) return { letter: null, busy: true, following: true, hint: `${shape} detected` };
 
     if (landmarks !== null) {
-      handSize = distance(landmarks[0]!, landmarks[9]!, aspect);
+      handSize = landmarkDistance(landmarks[0]!, landmarks[9]!, aspect);
       const tip = landmarks[TIP[shape]]!;
       const point: Point = [tip.x * aspect, tip.y];
       while (history.length > 0 && nowMs - history[0]!.ms > HISTORY_MS) {

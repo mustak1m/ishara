@@ -230,6 +230,23 @@ describe('hold to accept', () => {
     expect(result.state.history).toHaveLength(1);
   });
 
+  it('does not accept an open-hand gesture or add a space for it', () => {
+    let state = createDecoderState('AB');
+    let result = step(state, probs(A, 0.9), 0);
+    result = step(result.state, probs(A, 0.9), 400, { rejected: true });
+    expect(result.letter).toBeNull();
+    expect(result.confidence).toBe(0);
+    expect(result.accepted).toBeUndefined();
+    expect(result.state.text).toBe('AB');
+    expect(result.state.history).toEqual([]);
+    expect(result.state.held).toBe('');
+    expect(result.state.noHandSince).toBeNull();
+
+    result = step(result.state, null, 5000, { rejected: true });
+    expect(result.accepted).toBeUndefined();
+    expect(result.state.text).toBe('AB');
+  });
+
   it('restarts the hold timer when a different letter becomes the top class', () => {
     let state = createDecoderState();
     state = step(state, probs(A, 0.8), 0).state;

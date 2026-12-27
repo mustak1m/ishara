@@ -15,6 +15,7 @@ import {
   type DecoderState,
 } from '../../recognition/decoder';
 import { createJZCapturer } from '../../recognition/jzMatcher';
+import { isOpenSpreadHand } from '../../recognition/handShape';
 import { createLetterMotionGate } from '../../recognition/letterMotion';
 import { predict } from '../../recognition/mlp';
 import { normalise } from '../../recognition/normalise';
@@ -196,13 +197,15 @@ export default function SignToText() {
       // Moving/spread hands must not lock a static letter. Skip the MLP too,
       // and reset only the hold (never the text or no-hand spacing).
       const moving = frame.landmarks !== null && motion.moving;
+      const rejected =
+        frame.landmarks !== null && isOpenSpreadHand(frame.landmarks, aspect);
       let probs: number[] | null = null;
-      if (!moving && frame.landmarks !== null && model !== null) {
+      if (!moving && !rejected && frame.landmarks !== null && model !== null) {
         const features = normalise(frame.landmarks, aspect);
         if (features !== null) probs = predict(model, features);
       }
 
-      const result = step(decoderRef.current, probs, frame.nowMs, { moving });
+      const result = step(decoderRef.current, probs, frame.nowMs, { moving, rejected });
       decoderRef.current = result.state;
 
       publishDisplay({

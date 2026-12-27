@@ -141,6 +141,11 @@ export type DecoderStepOptions = {
    * hand" (so moving around does not add a space or lock a letter).
    */
   moving?: boolean;
+  /**
+   * Hand is present but is not a valid letter gesture (for example an open,
+   * spread hand): reset the hold and add neither a letter nor a space.
+   */
+  rejected?: boolean;
 };
 
 /**
@@ -167,7 +172,7 @@ export function step(
     throw new Error('nowMs must be finite');
   }
 
-  if (options.moving) {
+  if (options.moving || options.rejected) {
     const nextState: DecoderState = {
       text: state.text,
       history: [],
