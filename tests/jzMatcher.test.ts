@@ -51,6 +51,9 @@ function perform(tip: number, path: Path, scale = 0.2): string[] {
 describe('J/Z', () => {
   it('reads the handshape', () => {
     expect(jzHandshape(hand([20]), 1)).toBe('J');
+    const y = hand([20]);
+    y[4] = { x: y[17]!.x - 0.18, y: y[17]!.y, z: 0 };
+    expect(jzHandshape(y, 1)).toBeNull();
     expect(jzHandshape(hand([8]), 1)).toBe('Z');
     expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
@@ -94,6 +97,19 @@ describe('J/Z', () => {
       if (letter !== null) letters.push(letter);
     });
     expect(letters).toEqual(['J']);
+  });
+
+  it('never replaces a letter that is already typed', () => {
+    const capturer = createJZCapturer();
+    const letters: string[] = [];
+    const frames: Path = [...Array(30).fill(J[0]), ...J, ...Array(25).fill(J[J.length - 1])];
+    frames.forEach(([x, y], i) => {
+      const landmarks = hand([20], (x - 0.6) * 0.2, y * 0.2);
+      const { letter } = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+      if (letter !== null) letters.push(letter);
+      if (i === 27) capturer.commit(); // "I" typed
+    });
+    expect(letters).toEqual([]);
   });
 
   it('ignores a still hand and tiny movements', () => {

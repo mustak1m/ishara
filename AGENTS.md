@@ -238,3 +238,7 @@ ishara/
 | Word signs v1 (20 words, supplied Kaggle model) | **Superseded**; frozen artifacts kept untouched under `public/models/words/v1/` and `ml/words/` |
 | Word signs v2 (245 words, supplied ONNX model) | **Done**; Holistic tracker + hands-free capture + ONNX Runtime Web worker + sentence/correction UI + debug metrics; parity fixtures pass |
 | J and Z, speech-to-sign, avatar | **Unlocked**; J/Z recognition added to Letters mode via handshape gating + fingertip path rules (needs real-camera testing); speech-to-sign and avatar still blocked until separate baseline recorded |
+
+## Current word model (replaces earlier v1, v2 and v4 notes)
+
+Default: v3 (250 signs) plus extra words from `public/models/words/v3/addon.json`, trained on ASL Citizen (non-commercial research use only). `?words=250` loads the 250 only. Older model folders were removed.

@@ -49,6 +49,27 @@ function offlineServiceWorker(): Plugin {
 }
 
 /**
+ * Dev server only: onnxruntime-web loads its .mjs from public/ort/ with a
+ * dynamic import(), which Vite rejects ("This file is in /public"). Serve the
+ * file as it is, before Vite's own handling.
+ */
+function serveOrtModuleInDev(): Plugin {
+  const name = 'ort/ort-wasm-simd-threaded.mjs';
+  const file = fileURLToPath(new URL(`./public/${name}`, import.meta.url));
+  return {
+    name: 'ishara-serve-ort-module',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (!request.url?.split('?')[0]?.endsWith(`/${name}`)) return next();
+        response.setHeader('Content-Type', 'text/javascript');
+        response.end(readFileSync(file));
+      });
+    },
+  };
+}
+
+/**
  * onnxruntime-web's wasm build contains a fallback `new URL(..., import.meta.url)`
  * for its wasm binary. We always point ORT at the self-hosted files in
  * public/ort/ via env.wasm.wasmPaths, so Vite's emitted hashed copy in
@@ -80,7 +101,7 @@ export default defineConfig({
       allow: ['.', './public/ort'],
     },
   },
-  plugins: [react(), dropUnusedOrtWasmAsset(), offlineServiceWorker()],
+  plugins: [react(), serveOrtModuleInDev(), dropUnusedOrtWasmAsset(), offlineServiceWorker()],
   optimizeDeps: {
     exclude: ['onnxruntime-web'],
   },

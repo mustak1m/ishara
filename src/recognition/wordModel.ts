@@ -10,6 +10,8 @@ export const WORD_MODEL_OUTPUT_NAME = 'logits';
 
 export type WordWorkerInitRequest = {
   type: 'init';
+  /** Set for ?words=v5: extra words on top of v3. */
+  addonUrl?: string;
   version: 'v2' | 'v3';
   modelUrl: string;
   wasmMjsUrl: string;

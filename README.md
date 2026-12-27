@@ -225,3 +225,7 @@ model-only baseline on people outside the training data is still not recorded
 ## Word model v4
 
 Open with `?words=v4` for 1,000 signs from [Signo](https://github.com/johnsoni7/ML-Mini_Project), used with permission. Non-commercial use only; see `public/models/words/v4/NOTICE.md`.
+
+## Current word model (replaces earlier v1, v2 and v4 notes)
+
+Default: v3 (250 signs) plus extra words from `public/models/words/v3/addon.json`, trained on ASL Citizen (non-commercial research use only). `?words=250` loads the 250 only. Older model folders were removed.

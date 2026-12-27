@@ -10,6 +10,7 @@ import {
   type WordWorkerRequest,
   type WordWorkerResponse,
 } from '../../recognition/wordModel';
+import { mergeAddon, type Addon } from '../../recognition/addon';
 import { SIGN_CHANNELS } from '../../recognition/signFeatures';
 import { WORD_FEATURE_COUNT, WORD_SEQ } from '../../recognition/wordTypes';
 
@@ -22,6 +23,7 @@ const workerScope = globalThis as unknown as WorkerScope;
 
 let session: ort.InferenceSession | null = null;
 let expectedClasses = 0;
+let addon: Addon | null = null;
 let version: 'v2' | 'v3' = 'v2';
 let queue: Promise<void> = Promise.resolve();
 
@@ -79,6 +81,12 @@ async function handleInit(request: WordWorkerInitRequest): Promise<void> {
     );
   }
 
+  if (request.addonUrl !== undefined) {
+    const extra = await fetch(request.addonUrl);
+    if (!extra.ok) throw new Error(`Could not load the extra words: HTTP ${extra.status}`);
+    addon = (await extra.json()) as Addon;
+  }
+
   session = nextSession;
   expectedClasses = request.expectedClasses;
   workerScope.postMessage({ type: 'ready' });
@@ -117,7 +125,12 @@ async function handleInfer(request: WordWorkerInferRequest): Promise<void> {
     throw new Error('word model logits must be float32');
   }
 
-  const probabilities = softmaxLogits(output.data, expectedClasses);
+  const v3 = softmaxLogits(output.data, expectedClasses);
+  const extraFeatures = outputs['features']?.data;
+  const probabilities =
+    addon !== null && extraFeatures instanceof Float32Array
+      ? mergeAddon(Array.from(v3), extraFeatures, addon)
+      : v3;
   workerScope.postMessage({
     type: 'result',
     id: request.id,

@@ -25,9 +25,7 @@ import {
 } from '../../recognition/wordCapture';
 import { extractSignFrame, prepareSignWindow } from '../../recognition/signFeatures';
 import {
-  extractWordFrame,
   frameHasHand,
-  prepareWordWindow,
 } from '../../recognition/wordFeatures';
 import {
   isLowConfidence,
@@ -45,8 +43,8 @@ import {
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
-import { prepareSignoWindow } from '../../recognition/signoModel';
-import { useWordModel, WORD_MODEL_VERSION } from './useWordModel';
+import { WORD_MIN_ADD_CONFIDENCE, WORD_MIN_SIGN_FRAMES } from '../../recognition/wordSettings';
+import { useWordModel } from './useWordModel';
 
 type Mode = 'letters' | 'words';
 
@@ -208,7 +206,10 @@ export default function SignToText() {
         setNotice(
           result.accepted === ' ' ? 'Added space' : `Added ${result.accepted}`,
         );
-        if (result.accepted !== ' ') speech.speak(result.accepted);
+        if (result.accepted !== ' ') {
+          jzRef.current.commit();
+          speech.speak(result.accepted);
+        }
       }
     },
     [publishDisplay, speech.speak, jzRef],
@@ -219,14 +220,7 @@ export default function SignToText() {
       const config = wordConfigRef.current;
       if (config === null) return;
 
-      const raw =
-        WORD_MODEL_VERSION === 'v3'
-          ? extractSignFrame(frame.face ?? null, frame.leftHand, frame.rightHand)
-          : extractWordFrame({
-              pose: frame.pose,
-              leftHand: frame.leftHand,
-              rightHand: frame.rightHand,
-            });
+      const raw = extractSignFrame(frame.face ?? null, frame.leftHand, frame.rightHand);
       const result = stepWordCapture(wordCaptureRef.current, {
         nowMs: frame.nowMs,
         frame: raw,
@@ -234,15 +228,9 @@ export default function SignToText() {
       });
       wordCaptureRef.current = result.state;
       if (result.completed === null) return;
+      if (result.completed.length < WORD_MIN_SIGN_FRAMES) return;
 
-      const aspect = frame.videoWidth / frame.videoHeight;
-      if (!Number.isFinite(aspect) || aspect <= 0) return;
-      const features =
-        WORD_MODEL_VERSION === 'v3'
-          ? prepareSignWindow(result.completed)
-          : WORD_MODEL_VERSION === 'v4'
-            ? prepareSignoWindow(result.completed)
-            : prepareWordWindow(result.completed, aspect);
+      const features = prepareSignWindow(result.completed);
       if (features === null) return;
 
       const session = wordSessionRef.current;
@@ -259,6 +247,11 @@ export default function SignToText() {
           );
           const top = candidates[0];
           if (top === undefined) return;
+          const confidence = prediction.probabilities[words.indexOf(top.word)] ?? 0;
+          if (confidence < WORD_MIN_ADD_CONFIDENCE) {
+            setNotice(`Not sure (${wordLabel(top.word)} ${Math.round(confidence * 100)}%), sign again`);
+            return;
+          }
           publishSentence(appendSentenceWord(sentenceRef.current, candidates));
           const roundedMs = Math.round(prediction.inferenceMs * 10) / 10;
           setModelTimeMs((previous) =>
@@ -441,140 +434,94 @@ export default function SignToText() {
       : null;
 
   return (
-    <section className="shell__card" aria-labelledby="sign-to-text-heading">
-      <h2 id="sign-to-text-heading">Sign to text</h2>
-
+    <section className="app" aria-label="Sign to text">
       <div className="mode-switch" role="group" aria-label="Recognition mode">
-        <button
-          type="button"
-          aria-pressed={mode === 'letters'}
-          onClick={() => handleSelectMode('letters')}
-        >
+        <button type="button" aria-pressed={mode === 'letters'} onClick={() => handleSelectMode('letters')}>
           Letters
         </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'words'}
-          onClick={() => handleSelectMode('words')}
-        >
+        <button type="button" aria-pressed={mode === 'words'} onClick={() => handleSelectMode('words')}>
           Words
         </button>
       </div>
 
-      <div className="camera-stage">
-        <div className="camera-stage__mirror">
-          <video
-            ref={videoRef}
-            className="camera-stage__video"
-            muted
-            playsInline
-            autoPlay
-            aria-label="Mirrored camera preview"
-          />
-          <canvas ref={canvasRef} className="camera-stage__canvas" aria-hidden="true" />
-        </div>
-        {!camera.isActive && <p className="camera-stage__placeholder">Camera preview</p>}
-      </div>
-
-      <div className="camera-controls">
-        <button type="button" onClick={handleStart} disabled={!canStart}>
-          Start camera
-        </button>
-        <button type="button" onClick={handleStop} disabled={!canStop}>
-          Stop camera
-        </button>
-        {activeModelError !== null && (
-          <button
-            type="button"
-            onClick={mode === 'letters' ? letterModel.retry : wordModel.retry}
-          >
-            {mode === 'letters'
-              ? 'Retry loading letter model'
-              : 'Retry loading word model'}
-          </button>
-        )}
-        {activeTracker.status === 'error' && (
-          <button type="button" onClick={activeTracker.retry}>
-            {mode === 'letters'
-              ? 'Retry loading hand tracking'
-              : 'Retry loading pose and hand tracking'}
-          </button>
-        )}
-      </div>
-
-      <p className="camera-status" role="status">
-        {statusText}
-      </p>
-      {errors.map((message, index) => (
-        <p className="camera-error" role="alert" key={`${index}-${message}`}>
-          {message}
-        </p>
-      ))}
-
-      {mode === 'letters' ? (
-        <>
-          <div className="decoder-output">
-            <span className="decoder-letter" aria-label="Current letter">
-              {display.letter ?? '–'}
-            </span>
-            <span className="decoder-confidence">
-              {display.confidencePercent === null
-                ? handTracker.handPresent ? '…' : 'no hand'
-                : `${display.confidencePercent}%`}
-            </span>
-          </div>
-
-          <div
-            className="decoder-bar"
-            role="progressbar"
-            aria-label="Letter hold progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={display.progressPercent}
-          >
-            <div
-              className="decoder-bar__fill"
-              style={{ width: `${display.progressPercent}%` }}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="word-panel">
-            <p className="word-hint">
-              Sign a word. It is added automatically when your hands drop or
-              stay still.
+      <div className="workspace">
+        <div className="workspace__camera">
+          <div className="camera-stage">
+            <div className="camera-stage__mirror">
+              <video
+                ref={videoRef}
+                className="camera-stage__video"
+                muted
+                playsInline
+                autoPlay
+                aria-label="Mirrored camera preview"
+              />
+              <canvas ref={canvasRef} className="camera-stage__canvas" aria-hidden="true" />
+            </div>
+            {!camera.isActive && (
+              <div className="camera-stage__placeholder">
+                <span>Camera preview</span>
+                <button type="button" className="button-primary" onClick={handleStart} disabled={!canStart}>
+                  Start camera
+                </button>
+              </div>
+            )}
+            <p className="camera-status" role="status">
+              {statusText}
             </p>
-            {wordConfig !== null && (
-              <details className="word-vocabulary">
-                <summary>{wordConfig.words.length} supported words</summary>
-                <p>{wordConfig.words.map((word) => wordLabel(word)).join(', ')}</p>
-              </details>
+          </div>
+
+          <div className="camera-controls">
+            <button type="button" onClick={handleStop} disabled={!canStop}>
+              Stop camera
+            </button>
+            {activeModelError !== null && (
+              <button type="button" onClick={mode === 'letters' ? letterModel.retry : wordModel.retry}>
+                Retry loading model
+              </button>
+            )}
+            {activeTracker.status === 'error' && (
+              <button type="button" onClick={activeTracker.retry}>
+                Retry loading tracking
+              </button>
             )}
           </div>
-          <dl className="debug-panel" aria-label="Performance debug">
-            <div>
-              <dt>Camera FPS</dt>
-              <dd>{formatMetric(holisticTracker.metrics.cameraFps)}</dd>
-            </div>
-            <div>
-              <dt>Landmark time</dt>
-              <dd>{formatMetric(holisticTracker.metrics.landmarkMs, ' ms')}</dd>
-            </div>
-            <div>
-              <dt>Model time</dt>
-              <dd>{formatMetric(modelTimeMs, ' ms')}</dd>
-            </div>
-          </dl>
-        </>
-      )}
-
-      {mode === 'letters' ? (
-        <div className="decoder-text" aria-live="polite" aria-label="Recognised text">
-          {display.text}
+          {errors.map((message, index) => (
+            <p className="camera-error" role="alert" key={`${index}-${message}`}>
+              {message}
+            </p>
+          ))}
         </div>
-      ) : (
-        <>
+
+        <div className="workspace__output">
+          {mode === 'letters' ? (
+            <>
+              <div className="decoder-output">
+                <span className="decoder-letter" aria-label="Current letter">
+                  {display.letter ?? '–'}
+                </span>
+                <span className="decoder-confidence">
+                  {display.confidencePercent === null
+                    ? handTracker.handPresent ? '…' : 'no hand'
+                    : `${display.confidencePercent}%`}
+                </span>
+              </div>
+              <div
+                className="decoder-bar"
+                role="progressbar"
+                aria-label="Letter hold progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={display.progressPercent}
+              >
+                <div className="decoder-bar__fill" style={{ width: `${display.progressPercent}%` }} />
+              </div>
+              <div className="decoder-text" aria-live="polite" aria-label="Recognised text">
+                {display.text}
+              </div>
+            </>
+          ) : (
+            <>
           <div
             className="word-sentence"
             aria-live="polite"
@@ -635,9 +582,8 @@ export default function SignToText() {
               ))}
             </div>
           )}
-        </>
-      )}
-
+            </>
+          )}
       {mode === 'letters' ? (
         <div className="text-controls">
           <button
@@ -696,6 +642,39 @@ export default function SignToText() {
           </button>
         </div>
       )}
+        </div>
+      </div>
+
+      <details className="more">
+        <summary>Help and details</summary>
+        {mode === 'letters' ? (
+          <p>Hold a letter steady. For J or Z, draw the letter with your finger.</p>
+        ) : (
+          <>
+            <p>Sign one word, then hold still for a moment. Tap an underlined word to see other guesses.</p>
+            {wordConfig !== null && (
+              <details className="word-vocabulary">
+                <summary>{wordConfig.words.length} supported words</summary>
+                <p>{wordConfig.words.map((word) => wordLabel(word)).join(', ')}</p>
+              </details>
+            )}
+            <dl className="debug-panel" aria-label="Performance debug">
+              <div>
+                <dt>Camera FPS</dt>
+                <dd>{formatMetric(holisticTracker.metrics.cameraFps)}</dd>
+              </div>
+              <div>
+                <dt>Landmark time</dt>
+                <dd>{formatMetric(holisticTracker.metrics.landmarkMs, ' ms')}</dd>
+              </div>
+              <div>
+                <dt>Model time</dt>
+                <dd>{formatMetric(modelTimeMs, ' ms')}</dd>
+              </div>
+            </dl>
+          </>
+        )}
+      </details>
     </section>
   );
 }

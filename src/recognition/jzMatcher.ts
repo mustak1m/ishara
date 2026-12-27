@@ -23,8 +23,9 @@ const BUSY_MS = 1200; // no static letters this long after movement
 const HISTORY_MS = 5000;
 const GAP_MS = 350; // tolerated handshape dropout while still
 const MOVING_GAP_MS = 1200; // tolerated dropout in the middle of a stroke
-const J_DROP = 0.45;
-const J_SWEEP = 0.25;
+const Y_THUMB = 1.35; // thumb tip to pinky knuckle, above this the thumb is out
+const J_DROP = 0.6;
+const J_SWEEP = 0.3;
 const Z_LEG = 0.4;
 const Z_FALL = 0.3;
 
@@ -34,7 +35,7 @@ function distance(a: Landmark, b: Landmark, aspect: number): number {
   return Math.hypot((a.x - b.x) * aspect, a.y - b.y, (a.z - b.z) * aspect);
 }
 
-/** Which motion letter this handshape can start, ignoring the thumb. */
+/** Which motion letter this handshape can start. */
 export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter | null {
   // Straightness works whichever way the finger points, including at the camera.
   const extended = (tip: number) => {
@@ -44,7 +45,10 @@ export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter
   };
   const [index, middle, ring, pinky] = [8, 12, 16, 20].map(extended);
   if (middle || ring) return null;
-  if (pinky && !index) return 'J';
+  // Y is a pinky with the thumb stuck out, which I and J do not have.
+  const thumbOut =
+    distance(hand[4]!, hand[17]!, aspect) > distance(hand[0]!, hand[9]!, aspect) * Y_THUMB;
+  if (pinky && !index) return thumbOut ? null : 'J';
   if (index && !pinky) return 'Z';
   return null;
 }
@@ -123,16 +127,19 @@ export function createJZCapturer() {
   let lastShape = 0;
   let handSize = 0;
   let latched = false;
+  /** A static letter was typed with this handshape, so J/Z must not replace it. */
+  let committed = false;
 
   const reset = () => {
     shape = null;
     history = [];
     lastMove = -Infinity;
     latched = false;
+    committed = false;
   };
 
   const match = (): JZLetter | null => {
-    if (shape === null || latched || lastMove === -Infinity) return null;
+    if (shape === null || latched || committed || lastMove === -Infinity) return null;
     const path = history.map((s) => s.point);
     const found = shape === 'J' ? isJStroke(path, handSize) : isZStroke(path, handSize);
     return found ? shape : null;
@@ -172,9 +179,14 @@ export function createJZCapturer() {
         return { letter, busy: true, following: true, hint: `${letter} detected` };
       }
     }
-    const busy = nowMs - lastMove < BUSY_MS;
+    const busy = !committed && nowMs - lastMove < BUSY_MS;
     return { letter: null, busy, following: true, hint: `${shape} shape: ${busy ? 'moving' : 'still'}` };
   };
 
-  return { step, reset };
+  /** Call when a static letter is typed. Lasts until the handshape is released. */
+  const commit = () => {
+    if (shape !== null) committed = true;
+  };
+
+  return { step, reset, commit };
 }
