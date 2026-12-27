@@ -135,6 +135,14 @@ export function averagedLetter(
   return { letter, confidence };
 }
 
+export type DecoderStepOptions = {
+  /**
+   * Hand is present but moving: reset the hold without treating it as "no
+   * hand" (so moving around does not add a space or lock a letter).
+   */
+  moving?: boolean;
+};
+
 /**
  * Advance the decoder by one video frame.
  *
@@ -153,9 +161,28 @@ export function step(
   state: DecoderState,
   probs: number[] | null,
   nowMs: number,
+  options: DecoderStepOptions = {},
 ): DecoderStepResult {
   if (!Number.isFinite(nowMs)) {
     throw new Error('nowMs must be finite');
+  }
+
+  if (options.moving) {
+    const nextState: DecoderState = {
+      text: state.text,
+      history: [],
+      held: '',
+      heldSince: 0,
+      added: false,
+      noHandSince: null,
+      spaceAdded: false,
+    };
+    return {
+      state: nextState,
+      confidence: 0,
+      letter: null,
+      holdProgress: 0,
+    };
   }
 
   if (probs === null) {

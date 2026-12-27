@@ -112,11 +112,14 @@ let loadCache: LoadCacheEntry | null = null;
 async function createHandLandmarker(assets: HandTrackerAssets): Promise<HandLandmarkerTask> {
   const vision = await import('@mediapipe/tasks-vision');
   const fileset = await vision.FilesetResolver.forVisionTasks(assets.wasmBasePath);
-  return vision.HandLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: assets.modelAssetPath },
-    runningMode: 'VIDEO',
-    numHands: 1,
-  });
+  const create = (delegate: 'GPU' | 'CPU') =>
+    vision.HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: assets.modelAssetPath, delegate },
+      runningMode: 'VIDEO',
+      numHands: 1,
+    });
+  // GPU is much faster when available; fall back where it cannot start.
+  return create('GPU').catch(() => create('CPU'));
 }
 
 /**
@@ -144,8 +147,8 @@ export type UseHandTrackerOptions = {
   /** Usually camera.isActive: the detection loop runs only while true. */
   enabled: boolean;
   /**
-   * Start loading the MediaPipe task immediately (default true). The Holistic
-   * word tracker passes false until Words mode is selected.
+   * Start loading the MediaPipe task immediately (default true); pass false to
+   * defer loading until a caller turns it on.
    */
   load?: boolean;
   assets?: Partial<HandTrackerAssets>;

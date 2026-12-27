@@ -58,6 +58,16 @@ describe('J/Z', () => {
     expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
 
+  it('rejects open, spread, L and half-curled hands so other letters are untouched', () => {
+    expect(jzHandshape(hand([8, 12, 16, 20]), 1)).toBeNull();
+    const l = hand([8]);
+    l[4] = { x: l[17]!.x - 0.18, y: l[17]!.y, z: 0 };
+    expect(jzHandshape(l, 1)).toBeNull();
+    const halfCurledMiddle = hand([8]);
+    halfCurledMiddle[12]!.y = 0.6 - 0.17;
+    expect(jzHandshape(halfCurledMiddle, 1)).toBeNull();
+  });
+
   it('matches both strokes in either mirroring, after extra movement', () => {
     for (const path of [J, mirror(J)]) expect(isJStroke(path, 0.5)).toBe(true);
     const approach = trace([[0, 1.5], [0, 0]]);
@@ -73,6 +83,10 @@ describe('J/Z', () => {
     ];
     for (const path of others) expect(isZStroke(path, 0.5)).toBe(false);
     for (const path of others.slice(0, 1)) expect(isJStroke(path, 0.5)).toBe(false);
+    // Down and back up in place is not a J: it needs the sideways hook.
+    expect(isJStroke(trace([[0, 0], [0, 1], [0, 0]]), 0.5)).toBe(false);
+    // A plain diagonal V is not a J.
+    expect(isJStroke(trace([[0, 0], [1, 1], [2, 0]]), 0.5)).toBe(false);
   });
 
   it('keeps a Z that pauses at the corners', () => {

@@ -96,10 +96,11 @@ function createWordWorker(): Worker {
 /**
  * Load words_config.json at runtime and start the ONNX Runtime Web worker.
  * The word list always comes from the config file, never from source code.
- * Cleanup terminates the worker and rejects pending predictions so React
- * Strict Mode's double mount is safe.
+ * When `enabled` is false the worker is not started yet; turning it true later
+ * starts loading in the background. Cleanup terminates the worker and rejects
+ * pending predictions so React Strict Mode's double mount is safe.
  */
-export function useWordModel(): WordModelLoadState {
+export function useWordModel(enabled = true): WordModelLoadState {
   const configUrl = resolveAssetUrl(WORD_CONFIG_PATH);
   const modelUrl = resolveAssetUrl(WORD_MODEL_PATH);
   const wasmMjsUrl = resolveAssetUrl(WORD_ORT_MJS_PATH);
@@ -128,6 +129,7 @@ export function useWordModel(): WordModelLoadState {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let disposed = false;
     let worker: Worker | null = null;
@@ -154,16 +156,9 @@ export function useWordModel(): WordModelLoadState {
     };
 
     fetchWordConfig(configUrl, controller.signal)
-      .then(async (nextConfig) => {
+      .then((nextConfig) => {
         if (disposed || controller.signal.aborted) return;
-        let shown = nextConfig;
         const addonUrl = USE_ADDON ? resolveAssetUrl('models/words/v3/addon.json') : undefined;
-        if (addonUrl !== undefined) {
-          const response = await fetch(addonUrl, { signal: controller.signal });
-          if (!response.ok) throw new Error(`Could not load the extra words (${response.status}).`);
-          const { keep } = (await response.json()) as { keep: string[] };
-          shown = { ...nextConfig, words: [...nextConfig.words, ...keep] };
-        }
         const created = createWordWorker();
         worker = created;
         workerRef.current = created;
@@ -172,7 +167,12 @@ export function useWordModel(): WordModelLoadState {
           if (disposed) return;
           const message = event.data;
           if (message.type === 'ready') {
-            setConfig(shown);
+            const extraWords = Array.isArray(message.extraWords) ? message.extraWords : [];
+            setConfig(
+              extraWords.length === 0
+                ? nextConfig
+                : { ...nextConfig, words: [...nextConfig.words, ...extraWords] },
+            );
             setStatus('ready');
             setError(null);
             return;
@@ -229,7 +229,7 @@ export function useWordModel(): WordModelLoadState {
       if (workerRef.current === worker) workerRef.current = null;
       rejectPending('Word model was stopped.');
     };
-  }, [configUrl, modelUrl, wasmMjsUrl, wasmUrl, attempt]);
+  }, [enabled, configUrl, modelUrl, wasmMjsUrl, wasmUrl, attempt]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   return { status, config, error, retry, predict };

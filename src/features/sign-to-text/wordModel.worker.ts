@@ -33,6 +33,35 @@ function detailOf(cause: unknown): string {
   return 'unknown error';
 }
 
+async function fetchModelBytes(url: string): Promise<Uint8Array> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (cause) {
+    throw new Error(`Could not load the word ONNX model (${url}): ${detailOf(cause)}`);
+  }
+  if (!response.ok) {
+    const statusText = response.statusText ? ` ${response.statusText}` : '';
+    throw new Error(
+      `Could not load the word ONNX model (${url}): HTTP ${response.status}${statusText}`,
+    );
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function fetchAddon(url: string): Promise<Addon> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (cause) {
+    throw new Error(`Could not load the extra words (${url}): ${detailOf(cause)}`);
+  }
+  if (!response.ok) {
+    throw new Error(`Could not load the extra words: HTTP ${response.status}`);
+  }
+  return (await response.json()) as Addon;
+}
+
 async function handleInit(request: WordWorkerInitRequest): Promise<void> {
   if (!Number.isInteger(request.expectedClasses) || request.expectedClasses <= 0) {
     throw new Error('expectedClasses must be a positive integer');
@@ -49,25 +78,21 @@ async function handleInit(request: WordWorkerInitRequest): Promise<void> {
     wasm: request.wasmUrl,
   };
 
-  let response: Response;
-  try {
-    response = await fetch(request.modelUrl);
-  } catch (cause) {
-    throw new Error(
-      `Could not load the word ONNX model (${request.modelUrl}): ${detailOf(cause)}`,
-    );
-  }
-  if (!response.ok) {
-    const statusText = response.statusText ? ` ${response.statusText}` : '';
-    throw new Error(
-      `Could not load the word ONNX model (${request.modelUrl}): HTTP ${response.status}${statusText}`,
-    );
-  }
+  // Start the addon download immediately so it overlaps the larger ONNX model
+  // download and session creation inside this worker.
+  const addonTask =
+    request.addonUrl !== undefined
+      ? fetchAddon(request.addonUrl)
+      : Promise.resolve<Addon | null>(null);
+  // Mark handled if the model load fails before this task is awaited.
+  void addonTask.catch(() => undefined);
 
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const nextSession = await ort.InferenceSession.create(bytes, {
+  const bytes = await fetchModelBytes(request.modelUrl);
+  const sessionTask = ort.InferenceSession.create(bytes, {
     executionProviders: ['wasm'],
   });
+  const [nextSession, loadedAddon] = await Promise.all([sessionTask, addonTask]);
+
   const inputNames = Array.from(nextSession.inputNames);
   if (inputNames.length !== 1 || inputNames[0] !== inputName) {
     throw new Error(
@@ -81,15 +106,13 @@ async function handleInit(request: WordWorkerInitRequest): Promise<void> {
     );
   }
 
-  if (request.addonUrl !== undefined) {
-    const extra = await fetch(request.addonUrl);
-    if (!extra.ok) throw new Error(`Could not load the extra words: HTTP ${extra.status}`);
-    addon = (await extra.json()) as Addon;
-  }
-
+  addon = loadedAddon;
   session = nextSession;
   expectedClasses = request.expectedClasses;
-  workerScope.postMessage({ type: 'ready' });
+  workerScope.postMessage({
+    type: 'ready',
+    extraWords: addon?.keep ?? [],
+  });
 }
 
 async function handleInfer(request: WordWorkerInferRequest): Promise<void> {

@@ -204,6 +204,32 @@ describe('hold to accept', () => {
     expect(result.state.text).toBe('ABA');
   });
 
+  it('does not accept a moving hand, even while the MLP is confident', () => {
+    let state = createDecoderState('AB');
+    let result = step(state, probs(A, 0.9), 0);
+    state = result.state;
+    expect(state.held).toBe('A');
+
+    result = step(state, null, 400, { moving: true });
+    expect(result.letter).toBeNull();
+    expect(result.confidence).toBe(0);
+    expect(result.accepted).toBeUndefined();
+    expect(result.state.text).toBe('AB');
+    expect(result.state.history).toEqual([]);
+    expect(result.state.held).toBe('');
+    expect(result.state.noHandSince).toBeNull();
+
+    // Moving for longer than the no-hand space timeout still adds no space.
+    result = step(result.state, null, 5000, { moving: true });
+    expect(result.accepted).toBeUndefined();
+    expect(result.state.text).toBe('AB');
+
+    // Once still again it needs a fresh hold before adding anything.
+    result = step(result.state, probs(A, 0.9), 5100);
+    expect(result.accepted).toBeUndefined();
+    expect(result.state.history).toHaveLength(1);
+  });
+
   it('restarts the hold timer when a different letter becomes the top class', () => {
     let state = createDecoderState();
     state = step(state, probs(A, 0.8), 0).state;

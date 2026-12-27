@@ -43,7 +43,9 @@ export function extractSignFrame(
     write(i, leftHand?.[i]);
     write(21 + i, rightHand?.[i]);
   }
-  FACE.forEach((source, i) => write(HANDS + i, face?.[source]));
+  for (let i = 0; i < FACE.length; i++) {
+    write(HANDS + i, face?.[FACE[i]!]);
+  }
   return frame;
 }
 
@@ -52,15 +54,24 @@ export function prepareSignWindow(frames: readonly Float32Array[]): Float32Array
   if (frames.length < 3) return null;
   const used = frames.slice(0, MAX_FRAMES);
   const centre = [0, 1].map((axis) => {
-    const values = frames.map((f) => f[CENTRE * 2 + axis]!).filter((v) => !Number.isNaN(v));
-    return values.length === 0 ? 0.5 : values.reduce((a, b) => a + b, 0) / values.length;
+    let sum = 0;
+    let count = 0;
+    for (const frame of frames) {
+      const value = frame[CENTRE * 2 + axis]!;
+      if (!Number.isNaN(value)) {
+        sum += value;
+        count++;
+      }
+    }
+    return count === 0 ? 0.5 : sum / count;
   });
   const spread = [0, 1].map((axis) => {
     let sum = 0;
     let count = 0;
+    const cx = centre[axis]!;
     for (const frame of used) {
       for (let p = 0; p < SIGN_POINT_COUNT; p++) {
-        const d = frame[p * 2 + axis]! - centre[axis]!;
+        const d = frame[p * 2 + axis]! - cx;
         if (!Number.isNaN(d)) {
           sum += d * d;
           count++;
@@ -72,20 +83,32 @@ export function prepareSignWindow(frames: readonly Float32Array[]): Float32Array
   if (!(spread[0]! > 0 && spread[1]! > 0)) return null;
 
   const width = SIGN_FRAME_LENGTH;
-  const positions = used.map((frame) =>
-    ORDER.flatMap((p) => [0, 1].map((axis) => (frame[p * 2 + axis]! - centre[axis]!) / spread[axis]!)),
-  );
   const out = new Float32Array(used.length * SIGN_CHANNELS);
-  positions.forEach((row, t) => {
-    for (let i = 0; i < width; i++) {
-      const value = row[i]!;
-      const next = positions[t + 1]?.[i];
-      const later = positions[t + 2]?.[i];
-      const all = [value, next === undefined ? 0 : next - value, later === undefined ? 0 : later - value];
-      all.forEach((v, block) => {
-        out[t * SIGN_CHANNELS + block * width + i] = Number.isNaN(v) ? 0 : v;
-      });
+  for (let t = 0; t < used.length; t++) {
+    const frame = used[t]!;
+    const nextFrame = used[t + 1];
+    const laterFrame = used[t + 2];
+    const base = t * SIGN_CHANNELS;
+    for (let k = 0; k < SIGN_POINT_COUNT; k++) {
+      const p = ORDER[k]!;
+      for (let axis = 0; axis < 2; axis++) {
+        const target = k * 2 + axis;
+        const centreValue = centre[axis]!;
+        const spreadValue = spread[axis]!;
+        const value = (frame[p * 2 + axis]! - centreValue) / spreadValue;
+        out[base + target] = Number.isNaN(value) ? 0 : value;
+        if (nextFrame !== undefined) {
+          const next = (nextFrame[p * 2 + axis]! - centreValue) / spreadValue;
+          const diff = next - value;
+          if (!Number.isNaN(diff)) out[base + width + target] = diff;
+        }
+        if (laterFrame !== undefined) {
+          const later = (laterFrame[p * 2 + axis]! - centreValue) / spreadValue;
+          const diff = later - value;
+          if (!Number.isNaN(diff)) out[base + 2 * width + target] = diff;
+        }
+      }
     }
-  });
+  }
   return out;
 }

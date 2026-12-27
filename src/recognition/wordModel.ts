@@ -10,7 +10,7 @@ export const WORD_MODEL_OUTPUT_NAME = 'logits';
 
 export type WordWorkerInitRequest = {
   type: 'init';
-  /** Set for ?words=v5: extra words on top of v3. */
+  /** Set when extra words are enabled: extra words on top of v3. */
   addonUrl?: string;
   version: 'v2' | 'v3';
   modelUrl: string;
@@ -29,6 +29,8 @@ export type WordWorkerRequest = WordWorkerInitRequest | WordWorkerInferRequest;
 
 export type WordWorkerReadyResponse = {
   type: 'ready';
+  /** Extra words from addon.json (empty when no addon is loaded). */
+  extraWords: string[];
 };
 
 export type WordWorkerInitErrorResponse = {

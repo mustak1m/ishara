@@ -15,6 +15,7 @@ import {
   type DecoderState,
 } from '../../recognition/decoder';
 import { createJZCapturer } from '../../recognition/jzMatcher';
+import { createLetterMotionGate } from '../../recognition/letterMotion';
 import { predict } from '../../recognition/mlp';
 import { normalise } from '../../recognition/normalise';
 import type { LetterModel } from '../../recognition/types';
@@ -84,12 +85,13 @@ function detailOf(cause: unknown): string {
 export default function SignToText() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<Mode>('letters');
+  const [preloadWords, setPreloadWords] = useState(false);
   const camera = useCamera(videoRef);
   const letterModel = useLetterModel();
-  const wordModel = useWordModel();
+  const wordModel = useWordModel(preloadWords);
   const speech = useSpeechOutput();
 
-  const [mode, setMode] = useState<Mode>('letters');
   const [display, setDisplay] = useState<DecoderDisplay>(EMPTY_DISPLAY);
   const [sentence, setSentence] = useState<SentenceWord[]>([]);
   const [openWordIndex, setOpenWordIndex] = useState<number | null>(null);
@@ -105,13 +107,15 @@ export default function SignToText() {
   const sentenceRef = useRef<SentenceWord[]>([]);
   const wordSessionRef = useRef(0);
   const [jzRef] = useState(() => ({ current: createJZCapturer() }));
+  const [motionRef] = useState(() => ({ current: createLetterMotionGate() }));
   /** Text as it was when the current J/Z handshape first appeared. */
   const textBeforeShapeRef = useRef<string | null>(null);
 
   const resetJZ = useCallback(() => {
     jzRef.current.reset();
+    motionRef.current.reset();
     textBeforeShapeRef.current = null;
-  }, [jzRef]);
+  }, [jzRef, motionRef]);
 
   useEffect(() => {
     letterModelRef.current = letterModel.model;
@@ -156,17 +160,15 @@ export default function SignToText() {
   const handleLetterFrame = useCallback(
     (frame: HandFrame) => {
       const model = letterModelRef.current;
-      let probs: number[] | null = null;
-      if (frame.landmarks !== null && model !== null) {
-        const aspect = frame.videoWidth / frame.videoHeight;
-        const features = normalise(frame.landmarks, aspect);
-        if (features !== null) probs = predict(model, features);
-      }
-
+      const aspect = frame.videoWidth / frame.videoHeight;
       const jz = jzRef.current.step({
         nowMs: frame.nowMs,
         landmarks: frame.landmarks,
-        aspect: frame.videoWidth / frame.videoHeight,
+        aspect,
+      });
+      const motion = motionRef.current.step({
+        landmarks: frame.landmarks,
+        aspect,
       });
       if (jz.following) textBeforeShapeRef.current ??= decoderRef.current.text;
 
@@ -180,7 +182,7 @@ export default function SignToText() {
       if (!jz.following) textBeforeShapeRef.current = null;
 
       // No static letters while tracing, or while the same shape is still held.
-      if (model !== null && (jz.busy || jz.letter !== null)) {
+      if (jz.busy || jz.letter !== null) {
         decoderRef.current = resetDecoder(decoderRef.current);
         publishDisplay({
           text: decoderRef.current.text,
@@ -191,7 +193,16 @@ export default function SignToText() {
         return;
       }
 
-      const result = step(decoderRef.current, probs, frame.nowMs);
+      // Moving/spread hands must not lock a static letter. Skip the MLP too,
+      // and reset only the hold (never the text or no-hand spacing).
+      const moving = frame.landmarks !== null && motion.moving;
+      let probs: number[] | null = null;
+      if (!moving && frame.landmarks !== null && model !== null) {
+        const features = normalise(frame.landmarks, aspect);
+        if (features !== null) probs = predict(model, features);
+      }
+
+      const result = step(decoderRef.current, probs, frame.nowMs, { moving });
       decoderRef.current = result.state;
 
       publishDisplay({
@@ -212,7 +223,7 @@ export default function SignToText() {
         }
       }
     },
-    [publishDisplay, speech.speak, jzRef],
+    [publishDisplay, speech.speak, jzRef, motionRef],
   );
 
   const handleWordFrame = useCallback(
@@ -273,7 +284,7 @@ export default function SignToText() {
     videoRef,
     canvasRef,
     enabled: camera.isActive && mode === 'letters',
-    load: mode === 'letters',
+    load: true,
     onFrame: handleLetterFrame,
   });
 
@@ -281,9 +292,19 @@ export default function SignToText() {
     videoRef,
     canvasRef,
     enabled: camera.isActive && mode === 'words' && wordReady,
-    load: mode === 'words',
+    load: preloadWords || mode === 'words',
     onFrame: handleWordFrame,
   });
+
+  // Load the word model and pose tracker in the background once the letter
+  // model and hand tracker are ready, so they do not slow down first use of
+  // Letters and switching to Words does not wait for downloads.
+  useEffect(() => {
+    if (preloadWords) return;
+    if (letterModel.status === 'ready' && handTracker.status === 'ready') {
+      setPreloadWords(true);
+    }
+  }, [preloadWords, letterModel.status, handTracker.status]);
 
   const activeTracker = mode === 'letters' ? handTracker : holisticTracker;
   const activeModelReady =
@@ -336,6 +357,7 @@ export default function SignToText() {
 
   const handleSelectMode = (next: Mode) => {
     if (next === mode) return;
+    if (next === 'words') setPreloadWords(true);
     speech.cancel();
     setNotice(null);
     setMode(next);

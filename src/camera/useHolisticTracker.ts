@@ -32,7 +32,7 @@ export function resolveHolisticTrackerAssets(
 
 export type HolisticFrame = {
   /** Face mesh points, used by the v3 word model. */
-  face?: WordPoint[];
+  face?: readonly WordPoint[];
   /** First 17 pose landmarks (indices 0..16) or null when pose is missing. */
   pose: WordPoint[] | null;
   leftHand: Landmark[] | null;
@@ -52,7 +52,7 @@ export type HolisticLandmarkerResultLike = {
 };
 
 export type HolisticParts = {
-  face?: WordPoint[];
+  face?: readonly WordPoint[];
   pose: WordPoint[] | null;
   leftHand: Landmark[] | null;
   rightHand: Landmark[] | null;
@@ -85,7 +85,9 @@ export function holisticFrameParts(
   }
   const face = result.faceLandmarks?.[0];
   return {
-    ...(face?.length ? { face: face.map(({ x, y }) => ({ x, y })) } : {}),
+    // Keep the result array as-is; copying all ~478 face points every frame is
+    // unnecessary because extractSignFrame reads only the required indices.
+    ...(face?.length ? { face } : {}),
     pose,
     leftHand: firstHandLandmarks({ landmarks: result.leftHandLandmarks }),
     rightHand: firstHandLandmarks({ landmarks: result.rightHandLandmarks }),
@@ -156,7 +158,7 @@ export type UseHolisticTrackerOptions = {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   /** Usually camera.isActive && mode === 'words'. */
   enabled: boolean;
-  /** Start loading the task immediately (default true); words mode loads lazily. */
+  /** Start loading the task immediately (default true); pass false to defer. */
   load?: boolean;
   assets?: Partial<HandTrackerAssets>;
   /** Called after each processed video frame with unmirrored landmarks. */
