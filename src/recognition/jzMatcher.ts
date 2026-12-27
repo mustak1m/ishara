@@ -17,7 +17,6 @@ export type JZLetter = 'J' | 'Z';
 
 /** Tuning values. Distances are in hand sizes (wrist to middle knuckle). */
 const STRAIGHT = 0.85; // knuckle-to-tip distance / finger length
-const CURLED = 0.72; // above this a non-target finger is not clearly folded in
 const MOVE_DISTANCE = 0.2;
 const MOVE_WINDOW_MS = 250;
 const REST_MS = 350;
@@ -39,37 +38,19 @@ const TIP: Record<JZLetter, number> = { J: 20, Z: 8 };
 /** Which motion letter this handshape can start. */
 export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter | null {
   const ratio = (tip: number) => fingerStraightness(hand, tip, aspect);
-  const index = ratio(8);
-  const middle = ratio(12);
-  const ring = ratio(16);
-  const pinky = ratio(20);
   const extended = (value: number) => value > STRAIGHT;
-  const curled = (value: number) => value < CURLED;
+  const [index, middle, ring, pinky] = [8, 12, 16, 20].map((tip) =>
+    extended(ratio(tip)),
+  );
 
-  // Y (pinky + thumb) and L (index + thumb) have the thumb stuck out.
+  // Y (pinky + thumb) has the thumb stuck out, which I/J do not have.
   const thumbOut = isThumbOut(hand, aspect, THUMB_OUT);
 
-  // Only a clear single-finger shape is a J/Z base. Half-curled fingers and
-  // open/spread hands stay with the static letter model instead of starting
-  // a J/Z stroke or blocking other letters.
-  if (
-    extended(pinky) &&
-    curled(index) &&
-    curled(middle) &&
-    curled(ring) &&
-    !thumbOut
-  ) {
-    return 'J';
-  }
-  if (
-    extended(index) &&
-    curled(pinky) &&
-    curled(middle) &&
-    curled(ring) &&
-    !thumbOut
-  ) {
-    return 'Z';
-  }
+  // Only a clear single-finger shape starts a J/Z stroke. Other fingers may
+  // be partly folded as long as they are not extended, so real camera poses
+  // are not rejected for imperfect curling.
+  if (pinky && !index && !middle && !ring) return thumbOut ? null : 'J';
+  if (index && !pinky && !middle && !ring) return 'Z';
   return null;
 }
 

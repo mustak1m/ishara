@@ -58,18 +58,22 @@ describe('J/Z', () => {
     expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
 
-  it('rejects open, spread, L and half-curled hands so other letters are untouched', () => {
+  it('rejects open, spread, half-extended hands and Y', () => {
     expect(jzHandshape(hand([8, 12, 16, 20]), 1)).toBeNull();
+    const y = hand([20]);
+    y[4] = { x: y[17]!.x - 0.18, y: y[17]!.y, z: 0 };
+    expect(jzHandshape(y, 1)).toBeNull();
     const l = hand([8]);
     l[4] = { x: l[17]!.x - 0.18, y: l[17]!.y, z: 0 };
-    expect(jzHandshape(l, 1)).toBeNull();
-    const halfCurledMiddle = hand([8]);
-    halfCurledMiddle[12]!.y = 0.3;
-    expect(jzHandshape(halfCurledMiddle, 1)).toBeNull();
-    // A finger that is still clearly folded in (not fully tucked) is fine.
-    const foldedPinky = hand([8]);
-    foldedPinky[20]!.y = 0.426;
-    expect(jzHandshape(foldedPinky, 1)).toBe('Z');
+    // L has index + thumb, but Z tolerates a resting thumb.
+    expect(jzHandshape(l, 1)).toBe('Z');
+    const halfExtendedMiddle = hand([8]);
+    halfExtendedMiddle[12]!.y = 0.25;
+    expect(jzHandshape(halfExtendedMiddle, 1)).toBeNull();
+    // A partly folded pinky is still a Z base, not a fully extended finger.
+    const partlyFoldedPinky = hand([8]);
+    partlyFoldedPinky[20]!.y = 0.3;
+    expect(jzHandshape(partlyFoldedPinky, 1)).toBe('Z');
   });
 
   it('matches both strokes in either mirroring, after extra movement', () => {
