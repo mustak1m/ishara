@@ -182,7 +182,8 @@ export default function SignToText() {
       }
       if (!jz.following) textBeforeShapeRef.current = null;
 
-      // No static letters while tracing, or while the same shape is still held.
+      // No static letters while a matched J/Z is still held; during a stroke
+      // the motion gate below blocks static letters instead.
       if (jz.busy || jz.letter !== null) {
         decoderRef.current = resetDecoder(decoderRef.current);
         publishDisplay({
@@ -221,7 +222,6 @@ export default function SignToText() {
           result.accepted === ' ' ? 'Added space' : `Added ${result.accepted}`,
         );
         if (result.accepted !== ' ') {
-          jzRef.current.commit();
           speech.speak(result.accepted);
         }
       }

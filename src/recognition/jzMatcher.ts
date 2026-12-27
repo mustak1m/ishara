@@ -16,13 +16,13 @@ export type Path = Point[];
 export type JZLetter = 'J' | 'Z';
 
 /** Tuning values. Distances are in hand sizes (wrist to middle knuckle). */
-const STRAIGHT = 0.85; // knuckle-to-tip distance / finger length
-const MOVE_DISTANCE = 0.2;
+const STRAIGHT = 0.72; // target finger may be slightly curved in camera tracking
+const OTHER_STRAIGHT = 0.9; // reject another finger only when clearly extended
+const MOVE_DISTANCE = 0.15;
 const MOVE_WINDOW_MS = 250;
 const REST_MS = 350;
-const BUSY_MS = 1200; // no static letters this long after movement
 const HISTORY_MS = 5000;
-const GAP_MS = 350; // tolerated handshape dropout while still
+const GAP_MS = 350; // tolerated handshape dropout while still or after a stroke
 const MOVING_GAP_MS = 1200; // tolerated dropout in the middle of a stroke
 const THUMB_OUT = 1.6; // thumb tip to pinky knuckle, above this the thumb is out
 const J_DROP = 0.6;
@@ -30,27 +30,32 @@ const J_SWEEP = 0.3;
 const J_HOOK = 0.1; // must curl back up after the bottom of the J
 const J_HOOK_SWEEP = 0.1;
 const J_SLOPE = 0.6; // the downward stroke is mostly vertical, not a diagonal
-const Z_LEG = 0.4;
-const Z_FALL = 0.3;
+const Z_LEG = 0.25;
+const Z_FALL = 0.15;
 
 const TIP: Record<JZLetter, number> = { J: 20, Z: 8 };
 
 /** Which motion letter this handshape can start. */
 export function jzHandshape(hand: readonly Landmark[], aspect: number): JZLetter | null {
   const ratio = (tip: number) => fingerStraightness(hand, tip, aspect);
-  const extended = (value: number) => value > STRAIGHT;
-  const [index, middle, ring, pinky] = [8, 12, 16, 20].map((tip) =>
-    extended(ratio(tip)),
-  );
+  const [index, middle, ring, pinky] = [8, 12, 16, 20].map(ratio);
+  const indexUp = index > STRAIGHT;
+  const middleUp = middle > OTHER_STRAIGHT;
+  const ringUp = ring > OTHER_STRAIGHT;
+  const pinkyUp = pinky > STRAIGHT;
+  const pinkyOut = pinky > OTHER_STRAIGHT;
+  const indexOut = index > OTHER_STRAIGHT;
 
   // Y (pinky + thumb) has the thumb stuck out, which I/J do not have.
   const thumbOut = isThumbOut(hand, aspect, THUMB_OUT);
 
   // Only a clear single-finger shape starts a J/Z stroke. Other fingers may
-  // be partly folded as long as they are not extended, so real camera poses
-  // are not rejected for imperfect curling.
-  if (pinky && !index && !middle && !ring) return thumbOut ? null : 'J';
-  if (index && !pinky && !middle && !ring) return 'Z';
+  // be partly folded as long as they are not clearly extended, so real camera
+  // poses are not rejected for imperfect curling.
+  if (pinkyUp && !indexOut && !middleUp && !ringUp) {
+    return thumbOut ? null : 'J';
+  }
+  if (indexUp && !pinkyOut && !middleUp && !ringUp) return 'Z';
   return null;
 }
 
@@ -140,8 +145,13 @@ function hasZigzag(path: Path, start: number, handSize: number): boolean {
     const lastLeg = legs[i + 1];
     if (firstLeg === undefined || lastLeg === undefined) return false;
     const flat = (l: { dx: number; dy: number }) =>
-      Math.abs(l.dx) >= leg && Math.abs(l.dy) < Math.abs(l.dx) * 0.75;
-    return flat(firstLeg) && flat(lastLeg) && Math.abs(middle.dx) >= leg && middle.dy >= handSize * Z_FALL;
+      Math.abs(l.dx) >= leg && Math.abs(l.dy) < Math.abs(l.dx) * 1.8;
+    return (
+      flat(firstLeg) &&
+      flat(lastLeg) &&
+      Math.abs(middle.dx) >= leg &&
+      middle.dy >= handSize * Z_FALL
+    );
   });
 }
 
@@ -150,7 +160,7 @@ export type JZInput = { nowMs: number; landmarks: readonly Landmark[] | null; as
 export type JZResult = {
   /** Letter recognised on this frame. */
   letter: JZLetter | null;
-  /** True while tracing, and after a match until the handshape is released. */
+  /** True after a match while the handshape is still held (block duplicate static letters). */
   busy: boolean;
   /** True while a J or Z handshape is being followed. */
   following: boolean;
@@ -167,19 +177,16 @@ export function createJZCapturer() {
   let lastShape = 0;
   let handSize = 0;
   let latched = false;
-  /** A static letter was typed with this handshape, so J/Z must not replace it. */
-  let committed = false;
 
   const reset = () => {
     shape = null;
     history = [];
     lastMove = -Infinity;
     latched = false;
-    committed = false;
   };
 
   const match = (): JZLetter | null => {
-    if (shape === null || latched || committed || lastMove === -Infinity) return null;
+    if (shape === null || latched || lastMove === -Infinity) return null;
     const path = history.map((s) => s.point);
     const found = shape === 'J' ? isJStroke(path, handSize) : isZStroke(path, handSize);
     return found ? shape : null;
@@ -187,7 +194,11 @@ export function createJZCapturer() {
 
   const step = ({ nowMs, landmarks, aspect }: JZInput): JZResult => {
     const seen = landmarks === null ? null : jzHandshape(landmarks, aspect);
-    const tolerated = nowMs - lastMove < BUSY_MS ? MOVING_GAP_MS : GAP_MS;
+    // While tracing a stroke, tolerate handshape flicker; once the hand rests
+    // or the letter was already emitted, release quickly so the next letter
+    // is not blocked for over a second.
+    const resting = nowMs - lastMove >= REST_MS;
+    const tolerated = latched || resting ? GAP_MS : MOVING_GAP_MS;
 
     if (shape !== null && seen !== shape && nowMs - lastShape > tolerated) {
       const letter = match();
@@ -228,14 +239,14 @@ export function createJZCapturer() {
         return { letter, busy: true, following: true, hint: `${letter} detected` };
       }
     }
-    const busy = !committed && nowMs - lastMove < BUSY_MS;
-    return { letter: null, busy, following: true, hint: `${shape} shape: ${busy ? 'moving' : 'still'}` };
+    const tracing = nowMs - lastMove < REST_MS;
+    return {
+      letter: null,
+      busy: false,
+      following: true,
+      hint: `${shape} shape: ${tracing ? 'moving' : 'still'}`,
+    };
   };
 
-  /** Call when a static letter is typed. Lasts until the handshape is released. */
-  const commit = () => {
-    if (shape !== null) committed = true;
-  };
-
-  return { step, reset, commit };
+  return { step, reset };
 }

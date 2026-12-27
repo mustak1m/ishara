@@ -1,25 +1,28 @@
 import type { Landmark } from './types';
 
 /** Normalised per-frame movement that starts/stops treating a hand as moving. */
-export const MOTION_ENTER = 0.07;
-export const MOTION_EXIT = 0.035;
-const SMOOTHING = 0.5;
+export const MOTION_ENTER = 0.12;
+export const MOTION_EXIT = 0.06;
+// Smoothing damps one-off landmark spikes so they do not reset a held letter.
+const SMOOTHING = 0.3;
 
 function handSize(landmarks: readonly Landmark[], aspect: number): number {
   const wrist = landmarks[0];
   const middleKnuckle = landmarks[9];
   if (wrist === undefined || middleKnuckle === undefined) return 0;
+  // 2D hand size: depth (z) from a single webcam is noisy and should not count
+  // as movement while a letter is held still.
   return Math.hypot(
     (wrist.x - middleKnuckle.x) * aspect,
     wrist.y - middleKnuckle.y,
-    (wrist.z - middleKnuckle.z) * aspect,
   );
 }
 
 /**
  * Mean movement of all 21 hand landmarks between two frames, as a fraction of
  * the hand size (wrist to middle knuckle). Whole-hand motion and finger-shape
- * changes both count; tracking jitter stays small.
+ * changes both count; tracking jitter stays small. Depth is ignored because
+ * webcam z jitter would otherwise reset a letter held still.
  */
 export function meanLandmarkMotion(
   previous: readonly Landmark[] | null,
@@ -38,7 +41,7 @@ export function meanLandmarkMotion(
     const a = previous[i];
     const b = current[i];
     if (a === undefined || b === undefined) continue;
-    total += Math.hypot((b.x - a.x) * aspect, b.y - a.y, (b.z - a.z) * aspect);
+    total += Math.hypot((b.x - a.x) * aspect, b.y - a.y);
   }
   return total / current.length / size;
 }

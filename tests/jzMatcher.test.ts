@@ -58,7 +58,7 @@ describe('J/Z', () => {
     expect(jzHandshape(hand([8, 12]), 1)).toBeNull();
   });
 
-  it('rejects open, spread, half-extended hands and Y', () => {
+  it('rejects open, spread, extended fingers and Y', () => {
     expect(jzHandshape(hand([8, 12, 16, 20]), 1)).toBeNull();
     const y = hand([20]);
     y[4] = { x: y[17]!.x - 0.18, y: y[17]!.y, z: 0 };
@@ -67,19 +67,29 @@ describe('J/Z', () => {
     l[4] = { x: l[17]!.x - 0.18, y: l[17]!.y, z: 0 };
     // L has index + thumb, but Z tolerates a resting thumb.
     expect(jzHandshape(l, 1)).toBe('Z');
-    const halfExtendedMiddle = hand([8]);
-    halfExtendedMiddle[12]!.y = 0.25;
-    expect(jzHandshape(halfExtendedMiddle, 1)).toBeNull();
-    // A partly folded pinky is still a Z base, not a fully extended finger.
+    const extendedMiddle = hand([8]);
+    extendedMiddle[10]!.y = 0.4;
+    extendedMiddle[11]!.y = 0.3;
+    extendedMiddle[12]!.y = 0.2;
+    expect(jzHandshape(extendedMiddle, 1)).toBeNull();
+    // A partly folded pinky is still a Z base, not a clearly extended finger.
     const partlyFoldedPinky = hand([8]);
-    partlyFoldedPinky[20]!.y = 0.3;
+    partlyFoldedPinky[20]!.y = 0.426;
     expect(jzHandshape(partlyFoldedPinky, 1)).toBe('Z');
+    const loosePinky = hand([8]);
+    loosePinky[20]!.y = 0.318;
+    expect(jzHandshape(loosePinky, 1)).toBe('Z');
   });
 
   it('matches both strokes in either mirroring, after extra movement', () => {
     for (const path of [J, mirror(J)]) expect(isJStroke(path, 0.5)).toBe(true);
     const approach = trace([[0, 1.5], [0, 0]]);
     for (const path of [Z, mirror(Z), [...approach, ...Z]]) expect(isZStroke(path, 0.5)).toBe(true);
+    // A tilted or smaller Z still traces the same three alternating legs.
+    const tilted = trace([[0, 0], [0.9, 0.8], [0.1, 1.7], [1, 2.5]]);
+    expect(isZStroke(tilted, 0.5)).toBe(true);
+    const small = trace([[0, 0], [0.8, 0.02], [0.15, 0.55], [0.85, 0.6]]);
+    expect(isZStroke(small, 0.2)).toBe(true);
   });
 
   it('rejects other movements', () => {
@@ -106,6 +116,7 @@ describe('J/Z', () => {
   it('emits each letter once from camera frames', () => {
     expect(perform(20, J)).toEqual(['J']);
     expect(perform(8, Z)).toEqual(['Z']);
+    expect(perform(8, Z, 0.12)).toEqual(['Z']);
   });
 
   it('accepts J when the handshape is lost during the twist', () => {
@@ -121,17 +132,37 @@ describe('J/Z', () => {
     expect(letters).toEqual(['J']);
   });
 
-  it('never replaces a letter that is already typed', () => {
+  it('still detects a stroke after the Z/J shape was held still', () => {
+    // Holding the base shape (D or I) first must not lock out the moving
+    // letter; the stroke replaces the static letter at the screen layer.
     const capturer = createJZCapturer();
     const letters: string[] = [];
-    const frames: Path = [...Array(30).fill(J[0]), ...J, ...Array(25).fill(J[J.length - 1])];
+    const frames: Path = [...Array(45).fill(Z[0]), ...Z, ...Array(25).fill(Z[Z.length - 1])];
     frames.forEach(([x, y], i) => {
-      const landmarks = hand([20], (x - 0.6) * 0.2, y * 0.2);
+      const landmarks = hand([8], (x - Z[0]![0]) * 0.2, (y - Z[0]![1]) * 0.2);
       const { letter } = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
       if (letter !== null) letters.push(letter);
-      if (i === 27) capturer.commit(); // "I" typed
     });
-    expect(letters).toEqual([]);
+    expect(letters).toEqual(['Z']);
+  });
+
+  it('releases the latched shape quickly so the next letter is not blocked', () => {
+    const capturer = createJZCapturer();
+    const letters: string[] = [];
+    const frames: Path = [...Array(15).fill(Z[0]), ...Z, ...Array(25).fill(Z[Z.length - 1])];
+    let last = { letter: null as string | null, busy: false, following: true };
+    frames.forEach(([x, y], i) => {
+      const landmarks = hand([8], (x - Z[0]![0]) * 0.2, (y - Z[0]![1]) * 0.2);
+      last = capturer.step({ nowMs: i * 33, landmarks, aspect: 1 });
+      if (last.letter !== null) letters.push(last.letter);
+    });
+    expect(letters).toEqual(['Z']);
+    expect(last.busy).toBe(true);
+    const endMs = frames.length * 33;
+    // Drop the handshape: after GAP_MS it releases without waiting 1.2 s.
+    const released = capturer.step({ nowMs: endMs + 400, landmarks: null, aspect: 1 });
+    expect(released.following).toBe(false);
+    expect(released.busy).toBe(false);
   });
 
   it('keeps checking a Z while the last leg arrives slowly', () => {

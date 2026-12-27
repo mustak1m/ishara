@@ -52,6 +52,28 @@ describe('letter motion gate', () => {
     expect(moving).toBe(true);
   });
 
+  it('ignores a one-frame tracking spike while a letter is held', () => {
+    const gate = createLetterMotionGate();
+    let step = gate.step({ landmarks: hand(), aspect: 1 });
+    step = gate.step({ landmarks: hand(0.02, 0), aspect: 1 });
+    expect(step.moving).toBe(false);
+    step = gate.step({ landmarks: hand(), aspect: 1 });
+    expect(step.moving).toBe(false);
+  });
+
+  it('ignores webcam depth jitter while the hand is still', () => {
+    const gate = createLetterMotionGate();
+    let now = 0;
+    let step = gate.step({ landmarks: hand(), aspect: 1 });
+    for (let i = 0; i < 20; i++) {
+      now += 33;
+      const jittered = hand();
+      for (const point of jittered) point.z = 0.02 * Math.sin(i * 2.3 + point.x * 40);
+      step = gate.step({ landmarks: jittered, aspect: 1 });
+    }
+    expect(step.moving).toBe(false);
+  });
+
   it('resets when the hand disappears and lets a new still hand settle', () => {
     const gate = createLetterMotionGate();
     gate.step({ landmarks: hand(), aspect: 1 });
