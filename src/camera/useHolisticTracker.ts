@@ -108,68 +108,9 @@ type LoadCacheEntry = {
 
 let loadCache: LoadCacheEntry | null = null;
 
-/** Refresh the face every N frames; it moves far less than the hands. */
-const FACE_EVERY = 3;
-
-type Tracker = Pick<HolisticLandmarkerTask, 'detectForVideo'>;
-
-/**
- * Hands every frame and face every few frames, skipping the body pose that the
- * word model does not use. Much lighter than Holistic.
- */
-async function createLightTracker(assets: HandTrackerAssets): Promise<Tracker> {
-  const vision = await import('@mediapipe/tasks-vision');
-  const fileset = await vision.FilesetResolver.forVisionTasks(assets.wasmBasePath);
-  const dir = assets.modelAssetPath.replace(/[^/]*$/, '');
-  const build = async (delegate: 'GPU' | 'CPU') => ({
-    hands: await vision.HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: `${dir}hand_landmarker.task`, delegate },
-      runningMode: 'VIDEO',
-      numHands: 2,
-    }),
-    face: await vision.FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: `${dir}face_landmarker.task`, delegate },
-      runningMode: 'VIDEO',
-    }),
-  });
-  const { hands, face } = await build('GPU').catch(() => build('CPU'));
-  let count = 0;
-  let faces: HolisticLandmarkerResultLike['faceLandmarks'] = [];
-  return {
-    detectForVideo(video: HTMLVideoElement, timestamp: number) {
-      if (count++ % FACE_EVERY === 0 || !faces?.length) {
-        faces = face.detectForVideo(video, timestamp).faceLandmarks;
-      }
-      const found = hands.detectForVideo(video, timestamp);
-      // Labels assume a mirrored image; these frames are not, so swap them.
-      const isLeft = found.landmarks.map(
-        (_, i) => found.handedness[i]?.[0]?.categoryName === 'Right',
-      );
-      // Two hands with one label: the signer's left is on the image's right.
-      if (isLeft.length === 2 && isLeft[0] === isLeft[1]) {
-        const first = found.landmarks[0]![0]!.x > found.landmarks[1]![0]!.x;
-        isLeft[0] = first;
-        isLeft[1] = !first;
-      }
-      return {
-        faceLandmarks: faces,
-        leftHandLandmarks: found.landmarks.filter((_, i) => isLeft[i]),
-        rightHandLandmarks: found.landmarks.filter((_, i) => !isLeft[i]),
-      };
-    },
-  } as unknown as Tracker;
-}
-
 async function createHolisticLandmarker(
   assets: HandTrackerAssets,
 ): Promise<HolisticLandmarkerTask> {
-  const full =
-    typeof location !== 'undefined' &&
-    new URLSearchParams(location.search).get('tracker') === 'full';
-  if (!full) {
-    const light = await createLightTracker(assets).catch(() => null);
-    if (light) return light as HolisticLandmarkerTask;
-  }
   const vision = await import('@mediapipe/tasks-vision');
   const fileset = await vision.FilesetResolver.forVisionTasks(assets.wasmBasePath);
   const create = (delegate: 'GPU' | 'CPU') =>

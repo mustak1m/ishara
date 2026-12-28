@@ -132,7 +132,6 @@ describe('self-hosted MediaPipe assets (T7)', () => {
       .map((file) => file.replace(`${MEDIAPIPE}/`, ''))
       .sort();
     const expected = [
-      'face_landmarker.task',
       'hand_landmarker.task',
       'holistic_landmarker.task',
       'manifest.json',
