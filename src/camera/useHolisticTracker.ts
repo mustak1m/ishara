@@ -101,6 +101,10 @@ export function holisticHandPresent(parts: HolisticParts): boolean {
   );
 }
 
+/** After this long without a hand, look only a few times a second. */
+const IDLE_AFTER_MS = 1500;
+const IDLE_INTERVAL_MS = 150;
+
 type LoadCacheEntry = {
   key: string;
   promise: Promise<HolisticLandmarkerTask>;
@@ -297,6 +301,9 @@ export function useHolisticTracker({
     let metricWindowStart = 0;
     let metricFrames = 0;
     let metricLandmarkTotal = 0;
+    // Rest the processor while nobody is signing. Full rate with a hand in view.
+    let lastHandAt = performance.now();
+    let lastDetectAt = 0;
 
     metricsRef.current = EMPTY_METRICS;
     setMetrics(EMPTY_METRICS);
@@ -330,6 +337,9 @@ export function useHolisticTracker({
       animationId = requestAnimationFrame(frame);
       if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return;
       if (video.currentTime === lastVideoTime) return;
+      const tick = performance.now();
+      if (tick - lastHandAt > IDLE_AFTER_MS && tick - lastDetectAt < IDLE_INTERVAL_MS) return;
+      lastDetectAt = tick;
       lastVideoTime = video.currentTime;
 
       fitCanvasToVideo(canvas, video.videoWidth, video.videoHeight);
@@ -365,6 +375,7 @@ export function useHolisticTracker({
 
       const parts = holisticFrameParts(result);
       const present = holisticHandPresent(parts);
+      if (present) lastHandAt = now;
       drawHands(ctx, [parts.leftHand, parts.rightHand], canvas.width, canvas.height);
 
       if (present !== handPresentRef.current) {

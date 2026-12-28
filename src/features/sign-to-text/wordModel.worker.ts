@@ -159,6 +159,7 @@ async function handleInfer(request: WordWorkerInferRequest): Promise<void> {
     id: request.id,
     probabilities,
     inferenceMs,
+    ...(extraFeatures instanceof Float32Array ? { features: extraFeatures } : {}),
   });
 }
 

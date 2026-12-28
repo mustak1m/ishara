@@ -26,6 +26,7 @@ export type WordPrediction = {
   probabilities: number[];
   /** Time spent inside ONNX Runtime session.run() in the worker. */
   inferenceMs: number;
+  features?: Float32Array;
 };
 
 export type WordModelLoadState = {
@@ -188,6 +189,7 @@ export function useWordModel(enabled = true): WordModelLoadState {
             pending.resolve({
               probabilities: message.probabilities,
               inferenceMs: message.inferenceMs,
+              features: message.features,
             });
             return;
           }

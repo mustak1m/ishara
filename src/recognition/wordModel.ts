@@ -43,6 +43,7 @@ export type WordWorkerResultResponse = {
   id: number;
   probabilities: number[];
   inferenceMs: number;
+  features?: Float32Array;
 };
 
 export type WordWorkerInferErrorResponse = {

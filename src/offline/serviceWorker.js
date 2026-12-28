@@ -120,6 +120,8 @@ async function handleAsset(request) {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  // Published signs must always come fresh from the server.
+  if (new URL(request.url).pathname.includes('/api/')) return;
   if (!isWithinScope(request.url)) return;
 
   if (request.mode === 'navigate') {

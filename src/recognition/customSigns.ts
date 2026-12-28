@@ -1,0 +1,66 @@
+/** Signs taught in the browser, matched by similarity of the model's features. */
+export type Example = { word: string; vector: number[] };
+
+const KEY = 'ishara-custom-signs';
+/** Raise if normal words turn into taught ones; lower if taught ones are missed. */
+export const CUSTOM_MATCH = 0.85;
+export const EXAMPLES_NEEDED = 3;
+/** When the model is this sure of a word, a taught sign must match this closely. */
+export const MODEL_SURE = 0.8;
+export const CUSTOM_OVERRIDE = 0.93;
+
+export function unit(features: ArrayLike<number>): number[] {
+  const values = Array.from(features);
+  const norm = Math.hypot(...values) || 1;
+  return values.map((v) => Math.round((v / norm) * 1e5) / 1e5);
+}
+
+export function matchCustom(vector: readonly number[], examples: readonly Example[]) {
+  let best: { word: string; score: number } | null = null;
+  for (const example of examples) {
+    if (examples.filter((e) => e.word === example.word).length < EXAMPLES_NEEDED) continue;
+    const score = example.vector.reduce((sum, v, i) => sum + v * (vector[i] ?? 0), 0);
+    if (score >= CUSTOM_MATCH && score > (best?.score ?? 0)) best = { word: example.word, score };
+  }
+  return best;
+}
+
+/** Best-scoring clip regardless of threshold, for feedback while teaching. */
+export function closest(vector: readonly number[], examples: readonly Example[]) {
+  let best: { word: string; score: number } | null = null;
+  for (const example of examples) {
+    const score = example.vector.reduce((sum, v, i) => sum + v * (vector[i] ?? 0), 0);
+    if (!best || score > best.score) best = { word: example.word, score };
+  }
+  return best;
+}
+
+export function loadExamples(): Example[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '[]') as Example[];
+  } catch {
+    return [];
+  }
+}
+
+export function saveExamples(examples: readonly Example[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(examples));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Join clip lists, dropping repeats and anything that is not a clip. */
+export function mergeExamples(...lists: unknown[]): Example[] {
+  const seen = new Map<string, Example>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const e of list as Example[]) {
+      if (typeof e?.word !== 'string' || !Array.isArray(e.vector)) continue;
+      seen.set(`${e.word}:${e.vector.slice(0, 16).join()}`, e);
+    }
+  }
+  return [...seen.values()];
+}

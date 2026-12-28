@@ -43,12 +43,25 @@ import {
   type SentenceWord,
 } from '../../recognition/wordSentence';
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
+import {
+  CUSTOM_OVERRIDE,
+  closest,
+  mergeExamples,
+  CUSTOM_MATCH,
+  EXAMPLES_NEEDED,
+  MODEL_SURE,
+  loadExamples,
+  matchCustom,
+  saveExamples,
+  unit,
+} from '../../recognition/customSigns';
+import { resolveAssetUrl } from '../../assetUrl';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
 import { WORD_MIN_ADD_CONFIDENCE, WORD_MIN_SIGN_FRAMES } from '../../recognition/wordSettings';
 import { useWordModel } from './useWordModel';
 
-type Mode = 'letters' | 'words';
+type Mode = 'letters' | 'words' | 'teach';
 
 type DecoderDisplay = {
   text: string;
@@ -92,6 +105,44 @@ export default function SignToText() {
   const letterModel = useLetterModel();
   const wordModel = useWordModel(preloadWords);
   const speech = useSpeechOutput();
+  const [examples, setExamples] = useState(loadExamples);
+  const examplesRef = useRef(examples);
+  const [teachName, setTeachName] = useState('');
+  const [report, setReport] = useState('');
+  const teachModeRef = useRef(false);
+  const [shared, setShared] = useState<typeof examples>([]);
+  const sharedRef = useRef(shared);
+  const [adminKey, setAdminKey] = useState('');
+  const applyShared = useCallback((data: unknown) => {
+    sharedRef.current = mergeExamples(data);
+    setShared(sharedRef.current);
+  }, []);
+  useEffect(() => {
+    fetch(resolveAssetUrl('api/signs'), { cache: 'no-store' })
+      .then((response) => response.json())
+      .then(applyShared)
+      .catch(() => undefined); // Offline or local dev: only this device's signs.
+  }, [applyShared]);
+  const sendAdmin = async (body: object) => {
+    try {
+      const response = await fetch(resolveAssetUrl('api/signs'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(response.status === 401 ? 'Wrong password.' : `Server error ${response.status}.`);
+      applyShared(await response.json());
+      setReport('Published signs updated.');
+    } catch (cause) {
+      setReport(detailOf(cause));
+    }
+  };
+  const teachRef = useRef<string | null>(null);
+  const updateExamples = useCallback((next: typeof examples) => {
+    examplesRef.current = next;
+    setExamples(next);
+    if (!saveExamples(next)) setNotice('Browser storage is full or blocked.');
+  }, []);
 
   const [display, setDisplay] = useState<DecoderDisplay>(EMPTY_DISPLAY);
   const [sentence, setSentence] = useState<SentenceWord[]>([]);
@@ -256,6 +307,45 @@ export default function SignToText() {
       void predictWordFeatures(features)
         .then((prediction) => {
           if (session !== wordSessionRef.current) return;
+          const vector = prediction.features ? unit(prediction.features) : null;
+          const teaching = teachRef.current;
+          if (teaching !== null && vector !== null) {
+            teachRef.current = null;
+            updateExamples([...examplesRef.current, { word: teaching, vector }]);
+            const same = examplesRef.current.filter((e) => e.word === teaching);
+            const alike = closest(vector, same.slice(0, -1));
+            setReport(
+              `Saved clip ${same.length} of ${teaching}.` +
+                (alike ? ` ${Math.round(alike.score * 100)}% like your closest earlier clip.` : ''),
+            );
+            return;
+          }
+          if (teachModeRef.current) {
+            const near = vector && closest(vector, mergeExamples(sharedRef.current, examplesRef.current));
+            const best = Math.max(...prediction.probabilities);
+            const guess = words[prediction.probabilities.indexOf(best)] ?? '';
+            const need = best >= MODEL_SURE ? CUSTOM_OVERRIDE : CUSTOM_MATCH;
+            setReport(
+              near
+                ? `Closest taught sign: ${near.word} ${Math.round(near.score * 100)}% (needs ${Math.round(need * 100)}%). Model guess: ${guess} ${Math.round(best * 100)}%.`
+                : 'No taught signs yet.',
+            );
+            return;
+          }
+          const match = vector && matchCustom(vector, mergeExamples(sharedRef.current, examplesRef.current));
+          // A sure model answer needs a much closer match before a taught sign replaces it.
+          const sure = Math.max(...prediction.probabilities) >= MODEL_SURE;
+          const taught =
+            match && (!sure || match.score >= CUSTOM_OVERRIDE || words[prediction.probabilities.indexOf(Math.max(...prediction.probabilities))]?.toLowerCase() === match.word)
+              ? match
+              : null;
+          if (taught) {
+            publishSentence(
+              appendSentenceWord(sentenceRef.current, [{ word: taught.word, confidence: taught.score }]),
+            );
+            setNotice(`Added ${taught.word} (match ${Math.round(taught.score * 100)}%)`);
+            return;
+          }
           const candidates = rankWordCandidates(
             prediction.probabilities,
             words,
@@ -280,7 +370,7 @@ export default function SignToText() {
           setNotice(`Word prediction failed: ${detailOf(cause)}`);
         });
     },
-    [publishSentence],
+    [publishSentence, updateExamples],
   );
 
   const wordReady = wordModel.status === 'ready' && wordModel.config !== null;
@@ -296,8 +386,8 @@ export default function SignToText() {
   const holisticTracker = useHolisticTracker({
     videoRef,
     canvasRef,
-    enabled: camera.isActive && mode === 'words' && wordReady,
-    load: preloadWords || mode === 'words',
+    enabled: camera.isActive && mode !== 'letters' && wordReady,
+    load: preloadWords || mode !== 'letters',
     onFrame: handleWordFrame,
   });
 
@@ -341,7 +431,7 @@ export default function SignToText() {
   }, [activeTracker.status, resetPerFrameState, resetWordCapture]);
 
   useEffect(() => {
-    if (mode !== 'words' || wordModel.status === 'ready') return;
+    if (mode === 'letters' || wordModel.status === 'ready') return;
     resetWordCapture();
   }, [mode, wordModel.status, resetWordCapture]);
 
@@ -362,7 +452,10 @@ export default function SignToText() {
 
   const handleSelectMode = (next: Mode) => {
     if (next === mode) return;
-    if (next === 'words') setPreloadWords(true);
+    if (next !== 'letters') setPreloadWords(true);
+    teachModeRef.current = next === 'teach';
+    teachRef.current = null;
+    setReport('');
     speech.cancel();
     setNotice(null);
     setMode(next);
@@ -469,6 +562,9 @@ export default function SignToText() {
         <button type="button" aria-pressed={mode === 'words'} onClick={() => handleSelectMode('words')}>
           Words
         </button>
+        <button type="button" aria-pressed={mode === 'teach'} onClick={() => handleSelectMode('teach')}>
+          Teach
+        </button>
       </div>
 
       <div className="workspace">
@@ -547,6 +643,91 @@ export default function SignToText() {
                 {display.text}
               </div>
             </>
+          ) : mode === 'teach' ? (
+            <div>
+              <p>
+                Type a word, press Record, then sign it once and hold still. Record at least {EXAMPLES_NEEDED} clips.
+                To test, sign without pressing Record.
+              </p>
+              <input value={teachName} onChange={(e) => setTeachName(e.target.value)} placeholder="Word to teach" aria-label="Word to teach" />
+              <div className="text-controls">
+                <button
+                  type="button"
+                  className="button-primary"
+                  disabled={!camera.isActive || !teachName.trim()}
+                  onClick={() => {
+                    teachRef.current = teachName.trim().toLowerCase();
+                    setReport('Recording: sign it now, then hold still.');
+                  }}
+                >
+                  Record
+                </button>
+              </div>
+              <p role="status">{report}</p>
+              <div className="text-controls">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const all = JSON.stringify(mergeExamples(shared, examples));
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(new Blob([all], { type: 'application/json' }));
+                    link.download = 'ishara-signs.json';
+                    link.click();
+                    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                  }}
+                >
+                  Export backup
+                </button>
+              </div>
+              <label>
+                Import backup{' '}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(event) => {
+                    const input = event.target;
+                    void input.files?.[0]
+                      ?.text()
+                      .then((text) => {
+                        updateExamples(mergeExamples(examplesRef.current, JSON.parse(text)));
+                        setReport('Backup imported.');
+                      })
+                      .catch(() => setReport('That file is not a valid backup.'))
+                      .finally(() => {
+                        input.value = '';
+                      });
+                  }}
+                />
+              </label>
+              <h3>Published for everyone</h3>
+              <ul>
+                {[...new Set(shared.map((e) => e.word))].map((name) => (
+                  <li key={name}>
+                    {name}: {shared.filter((e) => e.word === name).length} clips{' '}
+                    {adminKey && (
+                      <button type="button" onClick={() => void sendAdmin({ remove: name })}>Unpublish</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <details>
+                <summary>Admin</summary>
+                <input type="password" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} placeholder="Admin password" aria-label="Admin password" />
+                <button type="button" disabled={!adminKey || examples.length === 0} onClick={() => void sendAdmin({ add: examples })}>
+                  Publish my signs for everyone
+                </button>
+              </details>
+              <ul>
+                {[...new Set(examples.map((e) => e.word))].map((name) => (
+                  <li key={name}>
+                    {name}: {examples.filter((e) => e.word === name).length} clips{' '}
+                    <button type="button" onClick={() => updateExamples(examples.filter((e) => e.word !== name))}>
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             <>
           <div
@@ -639,7 +820,7 @@ export default function SignToText() {
             {speech.enabled ? 'Speak aloud: on' : 'Speak aloud: off'}
           </button>
         </div>
-      ) : (
+      ) : mode === 'teach' ? null : (
         <div className="text-controls">
           <button
             type="button"
