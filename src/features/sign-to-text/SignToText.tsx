@@ -44,14 +44,11 @@ import {
 } from '../../recognition/wordSentence';
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import {
-  CUSTOM_OVERRIDE,
   closest,
+  decide,
   mergeExamples,
-  CUSTOM_MATCH,
   EXAMPLES_NEEDED,
-  MODEL_SURE,
   loadExamples,
-  matchCustom,
   saveExamples,
   unit,
 } from '../../recognition/customSigns';
@@ -320,25 +317,22 @@ export default function SignToText() {
             );
             return;
           }
+          const modelScore = Math.max(...prediction.probabilities);
+          const modelWord = words[prediction.probabilities.indexOf(modelScore)] ?? '';
+          const result =
+            vector &&
+            decide(vector, mergeExamples(sharedRef.current, examplesRef.current), modelWord, modelScore);
           if (teachModeRef.current) {
-            const near = vector && closest(vector, mergeExamples(sharedRef.current, examplesRef.current));
-            const best = Math.max(...prediction.probabilities);
-            const guess = words[prediction.probabilities.indexOf(best)] ?? '';
-            const need = best >= MODEL_SURE ? CUSTOM_OVERRIDE : CUSTOM_MATCH;
+            const guess = `Model guess: ${modelWord} ${Math.round(modelScore * 100)}%.`;
             setReport(
-              near
-                ? `Closest taught sign: ${near.word} ${Math.round(near.score * 100)}% (needs ${Math.round(need * 100)}%). Model guess: ${guess} ${Math.round(best * 100)}%.`
-                : 'No taught signs yet.',
+              result?.best
+                ? `${result.accepted ? 'Words mode WILL add' : 'Words mode will NOT add'} ${result.best.word}: ` +
+                    `${Math.round(result.best.score * 100)}% match, needs ${Math.round(result.need * 100)}%. ${guess}`
+                : `No taught word has ${EXAMPLES_NEEDED} clips yet. ${guess}`,
             );
             return;
           }
-          const match = vector && matchCustom(vector, mergeExamples(sharedRef.current, examplesRef.current));
-          // A sure model answer needs a much closer match before a taught sign replaces it.
-          const sure = Math.max(...prediction.probabilities) >= MODEL_SURE;
-          const taught =
-            match && (!sure || match.score >= CUSTOM_OVERRIDE || words[prediction.probabilities.indexOf(Math.max(...prediction.probabilities))]?.toLowerCase() === match.word)
-              ? match
-              : null;
+          const taught = result?.accepted ? result.best : null;
           if (taught) {
             publishSentence(
               appendSentenceWord(sentenceRef.current, [{ word: taught.word, confidence: taught.score }]),

@@ -64,3 +64,27 @@ export function mergeExamples(...lists: unknown[]): Example[] {
   }
   return [...seen.values()];
 }
+
+/** A slightly weaker match counts if the model is unsure and no other taught word is near. */
+const NEAR_MATCH = 0.8;
+const NEAR_LEAD = 0.08;
+const MODEL_UNSURE = 0.5;
+
+/** The one rule used by both Words and Teach, so they cannot disagree. */
+export function decide(
+  vector: readonly number[],
+  examples: readonly Example[],
+  modelWord: string,
+  modelScore: number,
+) {
+  const ready = examples.filter(
+    (e) => examples.filter((o) => o.word === e.word).length >= EXAMPLES_NEEDED,
+  );
+  const best = closest(vector, ready);
+  if (!best) return { best, need: CUSTOM_MATCH, accepted: false };
+  const rival = closest(vector, ready.filter((e) => e.word !== best.word));
+  let need = CUSTOM_MATCH;
+  if (modelScore >= MODEL_SURE && modelWord.toLowerCase() !== best.word) need = CUSTOM_OVERRIDE;
+  else if (modelScore < MODEL_UNSURE && rival && best.score - rival.score >= NEAR_LEAD) need = NEAR_MATCH;
+  return { best, need, accepted: best.score >= need };
+}
