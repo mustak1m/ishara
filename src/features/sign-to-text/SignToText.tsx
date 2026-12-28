@@ -42,6 +42,7 @@ import {
   undoLastWord,
   type SentenceWord,
 } from '../../recognition/wordSentence';
+import { BANGLA } from '../../recognition/bangla';
 import { wordLabel, type WordConfig } from '../../recognition/wordTypes';
 import { useLetterModel } from './useLetterModel';
 import { useSpeechOutput } from './useSpeechOutput';
@@ -92,6 +93,22 @@ export default function SignToText() {
   const letterModel = useLetterModel();
   const wordModel = useWordModel(preloadWords);
   const speech = useSpeechOutput();
+  const [bangla, setBangla] = useState(() => {
+    try {
+      return localStorage.getItem('ishara-language') === 'bn';
+    } catch {
+      return false;
+    }
+  });
+  const label = (word: string) => (bangla ? BANGLA[word] : undefined) ?? wordLabel(word);
+  const chooseLanguage = (next: boolean) => {
+    setBangla(next);
+    try {
+      localStorage.setItem('ishara-language', next ? 'bn' : 'en');
+    } catch {
+      // Storage can be blocked; the choice then lasts for this visit.
+    }
+  };
 
   const [display, setDisplay] = useState<DecoderDisplay>(EMPTY_DISPLAY);
   const [sentence, setSentence] = useState<SentenceWord[]>([]);
@@ -403,7 +420,20 @@ export default function SignToText() {
   const handleSpeakSentence = () => {
     const text = sentenceText(sentenceRef.current);
     if (text === '') return;
-    speech.speakNow(text);
+    if (!bangla) {
+      speech.speakNow(text);
+      return;
+    }
+    const synth = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(
+      sentenceRef.current.map((token) => label(token.word)).join(' '),
+    );
+    utterance.lang = 'bn-BD';
+    const voice = synth.getVoices().find((item) => item.lang.startsWith('bn'));
+    if (voice) utterance.voice = voice;
+    else setNotice('No Bangla voice on this device. Try Chrome or add a Bangla voice.');
+    synth.cancel();
+    synth.speak(utterance);
   };
 
   const handleToggleWord = (index: number) => {
@@ -470,6 +500,17 @@ export default function SignToText() {
           Words
         </button>
       </div>
+
+      {mode === 'words' && (
+        <div className="mode-switch" role="group" aria-label="Output language">
+          <button type="button" aria-pressed={!bangla} onClick={() => chooseLanguage(false)}>
+            English
+          </button>
+          <button type="button" aria-pressed={bangla} onClick={() => chooseLanguage(true)}>
+            বাংলা
+          </button>
+        </div>
+      )}
 
       <div className="workspace">
         <div className="workspace__camera">
@@ -570,7 +611,7 @@ export default function SignToText() {
                       title={`${confidencePercent}% confidence. Tap for other guesses.`}
                       onClick={() => handleToggleWord(index)}
                     >
-                      {wordLabel(token.word)}
+                      {label(token.word)}
                     </button>
                   );
                 }
@@ -580,7 +621,7 @@ export default function SignToText() {
                     className="word-token"
                     title={`${confidencePercent}% confidence`}
                   >
-                    {wordLabel(token.word)}
+                    {label(token.word)}
                   </span>
                 );
               })
@@ -590,7 +631,7 @@ export default function SignToText() {
             <div
               className="word-alternatives"
               role="group"
-              aria-label={`Other guesses for ${wordLabel(openWord.token.word)}`}
+              aria-label={`Other guesses for ${label(openWord.token.word)}`}
             >
               <span>Other guesses:</span>
               {otherCandidates(openWord.token).map((candidate) => (
@@ -601,7 +642,7 @@ export default function SignToText() {
                     handleSelectWordAlternative(openWord.index, candidate.word)
                   }
                 >
-                  {wordLabel(candidate.word)}{' '}
+                  {label(candidate.word)}{' '}
                   <span className="word-confidence">
                     {Math.round(candidate.confidence * 100)}%
                   </span>
@@ -682,7 +723,7 @@ export default function SignToText() {
             {wordConfig !== null && (
               <details className="word-vocabulary">
                 <summary>{wordConfig.words.length} supported words</summary>
-                <p>{wordConfig.words.map((word) => wordLabel(word)).join(', ')}</p>
+                <p>{wordConfig.words.map((word) => label(word)).join(', ')}</p>
               </details>
             )}
             <dl className="debug-panel" aria-label="Performance debug">

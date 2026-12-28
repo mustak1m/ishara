@@ -5,6 +5,9 @@
   "license": "Apache-2.0",
   "wasmBasePath": "mediapipe/wasm",
   "modelAssetPath": "mediapipe/hand_landmarker.task",
+  "faceModelAssetPath": "mediapipe/face_landmarker.task",
+  "faceModelSha256": "84ae9e9b204e28ecd70559758d2e44ccf0f43959cffe06b41e066f4ec2a4c215",
+  "faceModelSizeBytes": 1382938,
   "holisticModelAssetPath": "mediapipe/holistic_landmarker.task",
   "note": "Self-hosted copies of the pinned MediaPipe assets used by the app. The hand tracker (letters) and holistic tracker (words) load these relative to the Vite base URL; no third-party CDN is needed at runtime.",
   "wasmFiles": {

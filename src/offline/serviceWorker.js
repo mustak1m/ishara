@@ -21,11 +21,9 @@ const STATIC_PRECACHE = [
   'ort/ort-wasm-simd-threaded.wasm',
   'mediapipe/manifest.json',
   'mediapipe/hand_landmarker.task',
-  'mediapipe/holistic_landmarker.task',
+  'mediapipe/face_landmarker.task',
   'mediapipe/wasm/vision_wasm_internal.js',
   'mediapipe/wasm/vision_wasm_internal.wasm',
-  'mediapipe/wasm/vision_wasm_nosimd_internal.js',
-  'mediapipe/wasm/vision_wasm_nosimd_internal.wasm',
 ];
 
 function precacheUrls() {
