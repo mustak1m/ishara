@@ -5,9 +5,8 @@ const KEY = 'ishara-custom-signs';
 /** Raise if normal words turn into taught ones; lower if taught ones are missed. */
 export const CUSTOM_MATCH = 0.85;
 export const EXAMPLES_NEEDED = 3;
-/** When the model is this sure of a word, a taught sign must match this closely. */
+/** At or above this score the model counts as sure of its word. */
 export const MODEL_SURE = 0.8;
-export const CUSTOM_OVERRIDE = 0.93;
 
 export function unit(features: ArrayLike<number>): number[] {
   const values = Array.from(features);
@@ -69,6 +68,8 @@ export function mergeExamples(...lists: unknown[]): Example[] {
 const NEAR_MATCH = 0.8;
 const NEAR_LEAD = 0.08;
 const MODEL_UNSURE = 0.5;
+/** Added to the cut-off when the model is sure it saw a different word. */
+const SURE_EXTRA = 0.05;
 
 /** The one rule used by both Words and Teach, so they cannot disagree. */
 export function decide(
@@ -83,8 +84,14 @@ export function decide(
   const best = closest(vector, ready);
   if (!best) return { best, need: CUSTOM_MATCH, accepted: false };
   const rival = closest(vector, ready.filter((e) => e.word !== best.word));
-  let need = CUSTOM_MATCH;
-  if (modelScore >= MODEL_SURE && modelWord.toLowerCase() !== best.word) need = CUSTOM_OVERRIDE;
-  else if (modelScore < MODEL_UNSURE && rival && best.score - rival.score >= NEAR_LEAD) need = NEAR_MATCH;
+  // Each word gets a cut-off that fits how much its own clips vary.
+  const clips = ready.filter((e) => e.word === best.word);
+  const typical =
+    clips.reduce((sum, c) => sum + (closest(c.vector, clips.filter((o) => o !== c))?.score ?? 0), 0) /
+    clips.length;
+  let need = Math.min(CUSTOM_MATCH, Math.max(NEAR_MATCH - 0.02, typical - 0.04));
+  if (modelScore >= MODEL_SURE && modelWord.toLowerCase() !== best.word) need += SURE_EXTRA;
+  else if (modelScore < MODEL_UNSURE && rival && best.score - rival.score >= NEAR_LEAD)
+    need = Math.min(need, NEAR_MATCH);
   return { best, need, accepted: best.score >= need };
 }

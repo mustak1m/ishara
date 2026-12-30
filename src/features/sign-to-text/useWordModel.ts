@@ -11,9 +11,8 @@ import type {
   WordWorkerResponse,
 } from '../../recognition/wordModel';
 
-/** 250 signs plus extra words by default; open with ?words=250 for the 250 only. */
-const USE_ADDON =
-  typeof location === 'undefined' || new URLSearchParams(location.search).get('words') !== '250';
+/** Only the 250 base signs; other words are taught in the Teach tab. */
+const USE_ADDON: boolean = false;
 export const WORD_CONFIG_PATH = 'models/words/v3/words_config.json';
 export const WORD_MODEL_PATH = 'models/words/v3/words_model.onnx';
 export const WORD_ORT_MJS_PATH = 'ort/ort-wasm-simd-threaded.mjs';
