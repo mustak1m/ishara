@@ -67,11 +67,11 @@ describe('parseWordConfig', () => {
 describe('wordLabel', () => {
   it('shows the accepted aliases and keeps model keys unchanged', () => {
     expect(wordLabel('thankyou')).toBe('thank you');
-    expect(wordLabel('wake')).toBe('wake / awake');
-    expect(wordLabel('listen')).toBe('listen / hear');
-    expect(wordLabel('look')).toBe('look / see');
-    expect(wordLabel('mouth')).toBe('mouth / lips');
-    expect(wordLabel('pen')).toBe('pen / pencil');
+    expect(wordLabel('wake')).toBe('wake');
+    expect(wordLabel('listen')).toBe('listen');
+    expect(wordLabel('look')).toBe('look');
+    expect(wordLabel('mouth')).toBe('mouth');
+    expect(wordLabel('pen')).toBe('pen');
     expect(wordLabel('hello')).toBe('hello');
     expect(wordLabel('TV')).toBe('TV');
   });

@@ -27,7 +27,12 @@ export function getBrowserSpeech(): BrowserSpeech | null {
   }
   return {
     synth: window.speechSynthesis,
-    createUtterance: (text) => new SpeechSynthesisUtterance(text),
+    createUtterance: (text) => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = bestVoice(window.speechSynthesis.getVoices?.() ?? []);
+      if (voice) utterance.voice = voice;
+      return utterance;
+    },
   };
 }
 
@@ -62,4 +67,15 @@ export function speakText(
   } catch {
     return false;
   }
+}
+
+/** Prefer the most natural English voice the device offers. */
+export function bestVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  const english = voices.filter((v) => v.lang.startsWith('en'));
+  const rank = [/natural|neural/i, /premium|enhanced/i, /google/i, /samantha|aria|jenny/i];
+  for (const pattern of rank) {
+    const found = english.find((v) => pattern.test(v.name));
+    if (found) return found;
+  }
+  return null;
 }

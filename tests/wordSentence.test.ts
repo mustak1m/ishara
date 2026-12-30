@@ -53,7 +53,7 @@ describe('word sentence tokens', () => {
     tokens = selectSentenceAlternative(tokens, 0, 'listen');
     tokens = appendSentenceWord(tokens, FIRST);
     expect(tokens.map((token) => token.word)).toEqual(['listen', 'thankyou']);
-    expect(sentenceText(tokens)).toBe('listen / hear thank you');
+    expect(sentenceText(tokens)).toBe('listen thank you');
   });
 
   it('supports undo and clear without mutating the original sentence', () => {
@@ -77,7 +77,7 @@ describe('word sentence tokens', () => {
     }
     expect(tokens.map((token) => token.word)).toEqual(aliases);
     expect(sentenceText(tokens)).toBe(
-      'wake / awake listen / hear look / see mouth / lips pen / pencil thank you',
+      'wake listen look mouth pen thank you',
     );
   });
 

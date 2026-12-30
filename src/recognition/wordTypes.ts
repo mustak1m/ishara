@@ -126,11 +126,11 @@ export function parseWordConfig(value: unknown): WordConfig {
 /** Display labels for multi-word classes and accepted aliases. */
 const WORD_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   thankyou: 'thank you',
-  wake: 'wake / awake',
-  listen: 'listen / hear',
-  look: 'look / see',
-  mouth: 'mouth / lips',
-  pen: 'pen / pencil',
+  wake: 'wake',
+  listen: 'listen',
+  look: 'look',
+  mouth: 'mouth',
+  pen: 'pen',
 };
 
 export function wordLabel(word: string): string {

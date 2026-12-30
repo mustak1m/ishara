@@ -472,3 +472,19 @@ button.word-token {
   justify-items: center;
   gap: 0.75rem;
 }
+
+/* Teach tab */
+.teach input:not([type='file']) { box-sizing: border-box; width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--bg); color: var(--text); font: inherit; }
+.teach input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.teach button:not(.button-primary), .teach input::file-selector-button { padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+.teach button:disabled { opacity: 0.5; cursor: not-allowed; }
+.teach ul { display: grid; gap: 0.4rem; padding: 0; list-style: none; }
+.teach li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.8rem; border: 1px solid var(--border); border-radius: 0.6rem; overflow-wrap: anywhere; }
+.teach label, .teach details { display: block; margin-top: 0.9rem; }
+.teach summary { cursor: pointer; font-weight: 600; }
+.teach details > input { margin: 0.6rem 0; }
+.teach [role='status']:not(:empty) { padding: 0.6rem 0.8rem; border-left: 3px solid var(--accent); background: var(--bg); }
+
+.word-item { display: inline-flex; align-items: center; gap: 0.15rem; margin-right: 0.6rem; }
+.word-remove { border: 0; background: none; color: var(--text); opacity: 0.6; font: inherit; padding: 0.2rem 0.45rem; cursor: pointer; }
+.word-remove:hover, .word-remove:focus-visible { opacity: 1; color: var(--danger); }

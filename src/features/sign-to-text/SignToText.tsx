@@ -337,6 +337,7 @@ export default function SignToText() {
             publishSentence(
               appendSentenceWord(sentenceRef.current, [{ word: taught.word, confidence: taught.score }]),
             );
+            speech.speak(taught.word);
             setNotice(`Added ${taught.word} (match ${Math.round(taught.score * 100)}%)`);
             return;
           }
@@ -353,6 +354,9 @@ export default function SignToText() {
             return;
           }
           publishSentence(appendSentenceWord(sentenceRef.current, candidates));
+          if (candidates[0] && !isLowConfidence(candidates[0].confidence)) {
+            speech.speak(wordLabel(candidates[0].word));
+          }
           const roundedMs = Math.round(prediction.inferenceMs * 10) / 10;
           setModelTimeMs((previous) =>
             previous === roundedMs ? previous : roundedMs,
@@ -364,7 +368,7 @@ export default function SignToText() {
           setNotice(`Word prediction failed: ${detailOf(cause)}`);
         });
     },
-    [publishSentence, updateExamples],
+    [publishSentence, updateExamples, speech.speak],
   );
 
   const wordReady = wordModel.status === 'ready' && wordModel.config !== null;
@@ -638,7 +642,7 @@ export default function SignToText() {
               </div>
             </>
           ) : mode === 'teach' ? (
-            <div>
+            <div className="teach">
               <p>
                 Type a word, press Record, then sign it once and hold still. Record at least {EXAMPLES_NEEDED} clips.
                 To test, sign without pressing Record.
@@ -724,6 +728,11 @@ export default function SignToText() {
             </div>
           ) : (
             <>
+          <div className="text-controls">
+            <button type="button" onClick={speech.toggle} disabled={!speech.supported} aria-pressed={speech.enabled}>
+              {speech.enabled ? 'Speak as I sign: on' : 'Speak as I sign: off'}
+            </button>
+          </div>
           <div
             className="word-sentence"
             aria-live="polite"
@@ -735,27 +744,34 @@ export default function SignToText() {
               sentence.map((token, index) => {
                 const uncertain = isLowConfidence(token.confidence);
                 const confidencePercent = Math.round(token.confidence * 100);
-                if (uncertain) {
-                  return (
-                    <button
-                      key={`${index}-${token.word}`}
-                      type="button"
-                      className="word-token word-token--uncertain"
-                      aria-expanded={openWordIndex === index}
-                      title={`${confidencePercent}% confidence. Tap for other guesses.`}
-                      onClick={() => handleToggleWord(index)}
-                    >
-                      {wordLabel(token.word)}
-                    </button>
-                  );
-                }
                 return (
-                  <span
-                    key={`${index}-${token.word}`}
-                    className="word-token"
-                    title={`${confidencePercent}% confidence`}
-                  >
-                    {wordLabel(token.word)}
+                  <span key={`${index}-${token.word}`} className="word-item">
+                    {uncertain ? (
+                      <button
+                        type="button"
+                        className="word-token word-token--uncertain"
+                        aria-expanded={openWordIndex === index}
+                        title={`${confidencePercent}% confidence. Tap for other guesses.`}
+                        onClick={() => handleToggleWord(index)}
+                      >
+                        {wordLabel(token.word)}
+                      </button>
+                    ) : (
+                      <span className="word-token" title={`${confidencePercent}% confidence`}>
+                        {wordLabel(token.word)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="word-remove"
+                      aria-label={`Delete ${wordLabel(token.word)}`}
+                      onClick={() => {
+                        setOpenWordIndex(null);
+                        publishSentence(sentenceRef.current.filter((_, i) => i !== index));
+                      }}
+                    >
+                      ×
+                    </button>
                   </span>
                 );
               })
